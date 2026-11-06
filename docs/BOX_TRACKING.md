@@ -42,7 +42,8 @@ things:
 When an event ends, before the tare moves, the first rule that fits wins:
 
 1. **Box still absent.** No verdict yet. Tare stays where it was.
-2. **Box came back empty** (within 150 g of Empty Box Weight, held 3 s)
+2. **Box came back empty** (within 150 g of Empty Box Weight, with its lid
+   or, if Lid Weight is set, without it; held 3 s)
    → `deep_clean`. Litter weight becomes whatever has gone in since, waste
    and visits reset, deep-clean timer restarts.
 3. **Monitor lifted and set back** within 100 g of where it was → `lifted`.
@@ -51,8 +52,11 @@ When an event ends, before the tare moves, the first rule that fits wins:
    event, at least 300 g gained, last 30 s inert → `top_up`, measured from
    that lowest point. If the lowest point is a scoop's worth below where the
    event started, a `scoop` is reported alongside.
-6. **At least 20 g lighter, no cat matched**, and either the event ran 30 s
-   or the box left the board → `scoop`.
+6. **At least 20 g lighter, no cat matched**, and either the event ran 30 s,
+   the box left the board, or its lid came off → `scoop`.
+
+With a Lid Weight set, every level in these rules is taken as if the lid
+were on (see [Boxes with a lid](#boxes-with-a-lid)).
 
 Otherwise it's a plain cat visit (or nothing). A maintenance verdict
 overrides the cat analysis: if a bag went inert on the scale, it was a bag,
@@ -69,10 +73,70 @@ reads is drift, and it gets folded into the calibration offset. Published as
 board more than 300 g from zero is left alone on the assumption something
 is wedged under it.
 
+### Boxes with a lid
+
+A top-entry box has a lid that comes off to scoop or pour. Without knowing
+it, the tracker reads the lid coming off as litter leaving: a top-up is
+measured from the lowest point, which is the box without its lid, so Litter
+Added comes out a lid too high and a scoop is reported alongside. And if the
+event ends while the lid is off, the scale tares there and the lid going
+back on lands in Waste Weight.
+
+Set the lid's weight in Lid Weight, next to Empty Box Weight (0, the
+default, is no lid). Empty Box Weight is then the box with its lid on.
+
+**Seeing the lid.** Weight alone can't tell a lid from a scoop by the drop
+(hands lifting a scoop out fall as fast), but several things together can:
+
+- **Off:** nothing a cat does takes the box below where it stood with the lid
+  on. So the lid is off once a steady level holds a lid's weight below that
+  (within `lid_tolerance`), or one step of about its weight goes down. The
+  first level after lifting it is often short, with the lid still touching
+  the box or a hand on it; the later one counts.
+- **On:** the level rises after a hard press. Seating a lid pushes 2-8 kg
+  for a moment; a cat landing overshoots its own weight by about 1 kg at
+  most, and poured litter has no press. The rise must be about the lid's
+  weight, or, when a scoop went with it, at least 200 g with the box going
+  dead still (1 s under 1 g) within 9 s. A lid set down gently, with no
+  press, still counts if the rise is about its weight, takes under 2.5 s
+  (a pour takes longer) and the box then goes dead still.
+- **Not with a cat on:** nothing is decided while a cat is on the box. With
+  the lid on, that is anything 2 kg above it. With the lid off, litter can
+  be poured in too, so a cat is a rise of 2 kg or more within 3 s (a pour
+  climbs for longer), until the box is back near where it was.
+- **After the box was away** (a deep clean), the levels from before mean
+  nothing: the first still level back is the new reference, with the lid as
+  it was. An empty box back without its lid is a deep clean and marks the
+  lid off.
+
+"Steady" here means a second under 4 g of spread, tighter than the plateaus
+the verdict uses, so hands resting on the box don't read as steps.
+
+**Holding the event open.** While the lid is off, the event it came off in
+stays open, so a cleaning is judged as a whole on where it started and
+ended, however long you pause. It closes as soon as the lid is back on (so a
+cat that jumps straight in gets a visit of its own), unless litter went in,
+which still waits to settle as a top-up. It also closes when a cat gets in,
+or after `lid_hold_time` (240 s). A lid left off longer than that stays
+counted as off, through any visits, until it is seen going back on.
+
+Not handled yet: a cat getting in while the lid is still off and the event
+is held. The cleaning and the visit end up as one event, and the scoop is
+lost. After a restart the lid is assumed to be on.
+
+Every level measured with the lid off is counted as if it were on, taking it
+off counts as opening the box (no minimum duration for a scoop), and putting
+it back is not waste: the step it actually added is taken out, when that is
+within `lid_tolerance` of Lid Weight. 
+
+Keep the box and lid clear of walls: a lid catching on one moved the reading
+by up to 30 g.
+
 All thresholds are substitutions at the top of the YAML:
 `box_off_tolerance`, `box_empty_tolerance`, `monitor_lift_threshold`,
-`lift_return_tolerance`, `min_top_up_weight`, `top_up_settle_time`, plus
-`min_clean_event_weight` and `min_clean_event_duration` for scoops.
+`lift_return_tolerance`, `min_top_up_weight`, `top_up_settle_time`,
+`lid_tolerance`, `lid_hold_time`, plus `min_clean_event_weight` and `min_clean_event_duration`
+for scoops.
 
 ## Troubleshooting
 
