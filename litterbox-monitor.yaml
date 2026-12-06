@@ -1002,6 +1002,7 @@ button:
   - platform: template
     name: "Calibrate Scale"
     icon: mdi:scale-bathroom
+    entity_category: config
     on_press:
       - if:
           condition:
