@@ -93,6 +93,8 @@ YAML to match your wiring.
 
 ## Firmware Setup
 
+Needs ESPHome 2025.12 or newer.
+
 1. Clone this repo (or copy [`litterbox-monitor.yaml`](litterbox-monitor.yaml),
    [`state_analyzer.h`](state_analyzer.h), [`visit_blob.h`](visit_blob.h),
    [`visit_store.h`](visit_store.h) and [`wobble_meter.h`](wobble_meter.h) into
@@ -260,6 +262,12 @@ That's it — the monitor is ready to use.
 - `set_cat_weight`: Set a cat's weight manually via Home Assistant or API.
   - Parameters: `cat` (int, 1-5), `weight` (float, kg, 0-20; 0 clears the slot)
   - Example: To set Cat 1's weight to 5.2kg, call `set_cat_weight` with `cat=1`, `weight=5.2`.
+  - Answers with an error when the cat or the weight is out of range.
+- `get_cats`: List the cats you named, with the number `set_cat_weight` takes
+  for each and its stored weight.
+  - Returns: `{"match_tolerance": 0.1, "cats": [{"id": 1, "name": "Cat 1", "weight": 5.2}]}`,
+    weight in kg, 0 when none is stored. A reading within `match_tolerance` of a
+    weight, as a share of it, counts as that cat.
 
 ### Synchronize Multiple Litterboxes
 

@@ -197,6 +197,8 @@ esphome:
   name: litterbox
   friendly_name: Litterbox
   comment: Smart Litterbox
+  # Actions that answer their caller.
+  min_version: 2025.12.0
   includes:
     - state_analyzer.h
     - visit_blob.h
@@ -248,28 +250,47 @@ logger:
 api:
   encryption:
     key: !secret litterbox_api_key
-  services:
-    - service: set_cat_weight
+  actions:
+    # The cats named above, with the id set_cat_weight takes for each and the
+    # weight stored for it in kg, 0 when none is. match_tolerance is how far
+    # from it, as a share, a reading still counts as that cat.
+    - action: get_cats
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              const char *const names[] = {R"(${cats | join(')", R"(')})"};
+              root["match_tolerance"] = StateAnalyzer::KNOWN_TOL;
+              JsonArray cats = root["cats"].to<JsonArray>();
+              for (size_t i = 0; i < std::size(names); i++) {
+                if (names[i][0] == '\0') continue;
+                JsonObject cat = cats.add<JsonObject>();
+                cat["id"] = i + 1;
+                cat["name"] = names[i];
+                cat["weight"] = id(cat_weights)[i];
+              }
+    - action: set_cat_weight
       variables:
         cat: int
         weight: float
       then:
-        - lambda: !lambda |-
-            if (cat < 1 || cat > 5) {
-              ESP_LOGE("CAT", "Invalid cat index %d. Must be between 1 and 5.", (int) cat);
-              return;
-            }
-            // Negative would make every reading match the cat; grams would
-            // make none. 0 clears the slot.
-            if (!(weight >= 0.0f && weight <= 20.0f)) {
-              ESP_LOGE("CAT", "Invalid weight %.2f. Must be 0-20 kg (0 clears).", weight);
-              return;
-            }
-            id(cat_weights)[cat - 1] = weight;
-    - service: calibration_tare
+        - if:
+            condition:
+              # Negative would make every reading match the cat; grams would
+              # make none. All 5 are taken, so one no longer named can be cleared.
+              lambda: 'return cat >= 1 && cat <= 5 && weight >= 0.0f && weight <= 20.0f;'
+            then:
+              - lambda: 'id(cat_weights)[cat - 1] = weight;'
+              - api.respond:
+                  success: true
+            else:
+              - api.respond:
+                  success: false
+                  error_message: "cat must be 1-5 and weight 0-20 kg (0 clears)"
+    - action: calibration_tare
       then:
         - script.execute: calibrate_tare
-    - service: calibration_weight
+    - action: calibration_weight
       variables:
         known_weight_kg: float
       then:
