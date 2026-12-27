@@ -81,9 +81,10 @@ still change.*
 
 A cat that is fully in the box weighs the same wherever it stands. Digging
 shakes the reading hard, but evenly up and down, so a 10 s average hardly
-moves. When that average does wander, something other than the four cells is
-carrying part of the load: litter wedged under the board, or a cell that
-reads differently from the others.
+moves. When that average does wander, the four cells aren't adding up to the real
+weight. Litter wedged under the board carries part of the load past them. On
+an uneven floor the base twists as the cat moves and one foot half lifts, so
+its cell reads wrong. Or one cell simply reads differently from the others.
 
 **Scale Wobble** is how far the average wandered over the longest stretch with
 the cat fully in, leaving out the most extreme 3 % at each end. In 29 months
@@ -175,7 +176,8 @@ only the date is skipped.
 
 **Base Stability reports a problem.** Look under the board for litter,
 check that it stands level and nothing touches the box, then let two visits
-go by. If it comes back with nothing underneath, compare the cells: put the same weight
+go by. A foot that isn't quite touching can need no more than a 2 mm shim. If
+it comes back with nothing underneath, compare the cells: put the same weight
 on each corner in turn, and the Raw Weight should agree.
 
 **Zero Drift jumps around.** The zero check fires whenever the bare board

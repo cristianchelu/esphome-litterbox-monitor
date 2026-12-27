@@ -225,8 +225,9 @@ That's it — the monitor is ready to use.
 - **Zero Drift:** Diagnostic; what the bare board read the last time the box
   was off, before the zero was corrected.
 - **Base Stability** *(experimental)*: Reports a problem when recent visits
-  wobbled in a way a cat can't cause, such as with debris under the board. It
-  is only a warning: visits are still recorded as usual.
+  wobbled in a way a cat can't cause, such as with debris under the board or a
+  foot not sitting flat. It is only a warning: visits are still recorded as
+  usual.
   [How it works ->](docs/BOX_TRACKING.md#base-stability)
 - **Scale Wobble:** Diagnostic; how far the average weight wandered during the
   last visit, in grams. Under 100 is normal.

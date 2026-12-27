@@ -8,8 +8,9 @@
  * Can the scale be trusted? See docs/BOX_TRACKING.md, "Base stability".
  *
  * A cat fully in the box weighs the same wherever it stands, so the average
- * reading should hold still however hard it digs. When it doesn't, something
- * is carrying part of the load: debris under the board, uneven cells.
+ * reading should hold still however hard it digs. When it doesn't, the
+ * cells aren't adding up to the real weight: debris under the board, a base
+ * twisting on an uneven floor, a cell unlike the others.
  */
 
 /** Below this nothing cat-sized was on the scale. */

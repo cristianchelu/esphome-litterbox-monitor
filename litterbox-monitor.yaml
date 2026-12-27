@@ -1003,7 +1003,8 @@ binary_sensor:
           seconds: 2
 
   # Recent visits wobbled in a way a cat can't cause: something under the
-  # board, a bad cell. Only a warning, nothing else reads it. Experimental.
+  # board, an uneven floor, a bad cell. Only a warning, nothing else reads it.
+  # Experimental.
   - platform: template
     device_class: problem
     name: "Base Stability"
