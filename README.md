@@ -94,9 +94,9 @@ YAML to match your wiring.
 ## Firmware Setup
 
 1. Clone this repo (or copy [`litterbox-monitor.yaml`](litterbox-monitor.yaml),
-   [`state_analyzer.h`](state_analyzer.h), [`visit_blob.h`](visit_blob.h) and
-   [`visit_store.h`](visit_store.h) into the same directory — all four are
-   required).
+   [`state_analyzer.h`](state_analyzer.h), [`visit_blob.h`](visit_blob.h),
+   [`visit_store.h`](visit_store.h) and [`wobble_meter.h`](wobble_meter.h) into
+   the same directory — all five are required).
 
 2. Create a `secrets.yaml` next to them defining:
    `wifi_ssid`, `wifi_password`, `litterbox_api_key`, `litterbox_ota_password`,
@@ -224,6 +224,12 @@ That's it — the monitor is ready to use.
   came back from a deep clean, to compare with the Empty Box Weight setting.
 - **Zero Drift:** Diagnostic; what the bare board read the last time the box
   was off, before the zero was corrected.
+- **Base Stability** *(experimental)*: Reports a problem when recent visits
+  wobbled in a way a cat can't cause, such as with debris under the board. It
+  is only a warning: visits are still recorded as usual.
+  [How it works ->](docs/BOX_TRACKING.md#base-stability)
+- **Scale Wobble:** Diagnostic; how far the average weight wandered during the
+  last visit, in grams. Under 100 is normal.
 - **Raw/Unfiltered/Tared Weight:** Diagnostic weight readings.
 - **Analog sensor value:** Diagnostic (disabled by default); the raw HX711
   count before calibration is applied.
@@ -270,7 +276,7 @@ Home Assistant automation: when a cat's weight updates on one box, call
 - [ ] Distinguish cats of similar weight.
 - [x] Automatic deep clean detection.
 - [x] Litter top-up detection.
-- [ ] Error state detection (debris stuck underneath, box misaligned)
+- [x] Error state detection (debris stuck underneath, box misaligned), experimental
 
 ## Acknowledgements
 

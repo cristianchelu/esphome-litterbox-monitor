@@ -74,6 +74,45 @@ All thresholds are substitutions at the top of the YAML:
 `lift_return_tolerance`, `min_top_up_weight`, `top_up_settle_time`, plus
 `min_clean_event_weight` and `min_clean_event_duration` for scoops.
 
+## Base stability
+
+*Experimental: tuned on recordings and new on real boxes, so the limits may
+still change.*
+
+A cat that is fully in the box weighs the same wherever it stands. Digging
+shakes the reading hard, but evenly up and down, so a 10 s average hardly
+moves. When that average does wander, something other than the four cells is
+carrying part of the load: litter wedged under the board, or a cell that
+reads differently from the others.
+
+**Scale Wobble** is how far the average wandered over the longest stretch with
+the cat fully in, leaving out the most extreme 3 % at each end. In 29 months
+of recorded visits with the cat fully in and the scale healthy, half were
+under 40 g and 98 % under 100 g. Anything over `wobble_threshold` (100 g)
+counts as wobbly. Visits with less than about 25 s at full weight get no
+score.
+
+One wobbly visit proves little, so **Base Stability** waits for a pattern:
+
+| visit | doubt, out of 8 |
+|---|---|
+| wobbly, cat surely in | +4 |
+| wobbly, cat maybe half in | +1 |
+| clean | -1 |
+
+It turns on at 8 and off after two clean visits in a row. A cat with its back
+legs on the floor shifts its weight constantly, which looks like a bad scale
+and isn't, hence the +1. "Surely in" means the cat peed or pooped, left 15 g
+or more, or reached the weight of the heaviest cat you have set.
+
+Replayed over those 29 months, it caught all 13 stretches where the scale was
+off, typically 13 hours after they began, and came on 7 times without one. The
+limits were picked on the same recordings, from one household with two cats,
+so expect somewhat worse elsewhere.
+
+It can't see a fault while nobody is in the box. A loose wire that makes an
+empty box read kilograms off goes unnoticed until a cat steps in.
+
 ## Troubleshooting
 
 Most of these come down to the tracker only having one signal to work with.
@@ -133,6 +172,11 @@ read "empty" before refilling keeps them apart.
 **Deep clean detected, timer didn't restart.** The clock wasn't synced at
 the time (the log says "Deep clean not stamped"). Counters still reset,
 only the date is skipped.
+
+**Base Stability reports a problem.** Look under the board for litter,
+check that it stands level and nothing touches the box, then let two visits
+go by. If it comes back with nothing underneath, compare the cells: put the same weight
+on each corner in turn, and the Raw Weight should agree.
 
 **Zero Drift jumps around.** The zero check fires whenever the bare board
 holds still within 300 g, and it takes whatever is there as the new zero. A

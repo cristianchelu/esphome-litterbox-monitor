@@ -75,6 +75,12 @@ substitutions:
   # top-up early and is what a rise must do to count as one.
   top_up_settle_time: "30" # seconds
 
+  # How far the average weight may wander while a cat is in the box before
+  # the visit counts as wobbly. A healthy scale stays under this in 98 %
+  # of visits. Raise it if Base Stability reports a problem and nothing is
+  # wrong.
+  wobble_threshold: "100" # g
+
   # Root of the MQTT topics this device publishes under. Only the visit
   # record goes over MQTT; everything else stays on the native API.
   mqtt_topic: "cathealth/litterbox"
@@ -105,6 +111,16 @@ globals:
   # Day the daily counters belong to (year * 1000 + day of year). The
   # counters survive reboots, so the reset has to as well.
   - id: daily_counters_day
+    type: int
+    initial_value: "0"
+    restore_value: True
+  # Doubt about the scale so far, and clean visits since the last wobbly one
+  # (see WobbleMeter). Kept so a reboot doesn't forget a problem.
+  - id: wobble_level
+    type: int
+    initial_value: "0"
+    restore_value: True
+  - id: wobble_clean_run
     type: int
     initial_value: "0"
     restore_value: True
@@ -185,6 +201,7 @@ esphome:
     - state_analyzer.h
     - visit_blob.h
     - visit_store.h
+    - wobble_meter.h
   project:
     name: "CristianChelu.LitterboxMonitor"
     version: "esp32.hx711"
@@ -806,6 +823,17 @@ sensor:
     unit_of_measurement: "g"
     accuracy_decimals: 1
     update_interval: never
+  # How far the average weight wandered during the last visit. Not published
+  # for visits too short to tell.
+  - platform: template
+    id: scale_wobble
+    name: "Scale Wobble"
+    icon: "mdi:scale-unbalanced"
+    entity_category: diagnostic
+    state_class: measurement
+    unit_of_measurement: "g"
+    accuracy_decimals: 0
+    update_interval: never
   - platform: wifi_signal
     id: wifi_signal_db
     name: "WiFi Signal"
@@ -973,6 +1001,14 @@ binary_sensor:
     filters:
       - delayed_on:
           seconds: 2
+
+  # Recent visits wobbled in a way a cat can't cause: something under the
+  # board, a bad cell. Only a warning, nothing else reads it. Experimental.
+  - platform: template
+    device_class: problem
+    name: "Base Stability"
+    id: base_stability
+    lambda: !lambda 'return id(wobble_level) >= WobbleMeter::FULL;'
 
 button:
   - platform: template
@@ -1172,6 +1208,22 @@ script:
                 id(elimination_std_dev_sensor).publish_state(result.periods[i].std_dev);
                 break;
               }
+            }
+
+            // Judged against the weights the visit started with. A
+            // continued event is only a cat leaving, too little to go by.
+            VisitWobble wobble = score_wobble(get_weight_buf());
+            if (!continued && !std::isnan(wobble.wobble_g)) {
+              const float *known_kg = blob_cfg.cat_weights_kg;
+              float heaviest_g = *std::max_element(known_kg, known_kg + 5) * 1000.0f;
+              bool surely_in = wobble_cat_surely_in(result, wobble.load_g, heaviest_g);
+              WobbleMeter meter = {id(wobble_level), id(wobble_clean_run)};
+              meter.add(wobble.wobble_g > ${wobble_threshold}, surely_in);
+              id(wobble_level) = meter.level;
+              id(wobble_clean_run) = meter.clean_run;
+              id(scale_wobble).publish_state(wobble.wobble_g);
+              ESP_LOGI("WOBBLE", "%.0f g at %.0f g%s, doubt %d/%d", wobble.wobble_g, wobble.load_g,
+                       surely_in ? "" : " (maybe half in)", meter.level, WobbleMeter::FULL);
             }
 
             if (cat_event) {
