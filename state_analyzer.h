@@ -356,6 +356,9 @@ class WeightBuffer {
 
 class StateAnalyzer {
  public:
+  /** How far from a cat's known weight a reading may be and still be that cat, as a share of it. */
+  static constexpr float KNOWN_TOL = 0.1f;
+
   void init(const float *known_weights_kg, int num_cats) {
     num_known_ = 0;
     for (int i = 0; i < SA_MAX_CATS; i++) {
@@ -548,6 +551,19 @@ class StateAnalyzer {
 
   AnalyzerState current_state() const { return state_; }
 
+  /** The weight the visit is judged by for a cat (g), as init() was given it; 0 when it had none. */
+  float known_weight_g(int cat) const { return slot_g_[cat]; }
+
+  /**
+   * Whether a weight can be this cat's. The cat is picked by where most of the
+   * visit sat and the weight by its stillest stretch, so a visit that holds
+   * two cats can pair one's name with the other's weight.
+   */
+  bool weight_fits(int cat, float weight_g) const {
+    float known = slot_g_[cat];
+    return known > 0.0f && std::abs(weight_g - known) <= known * KNOWN_TOL;
+  }
+
  private:
   static constexpr int HZ = 10;
   /** sqrt(250) — TS compares sqrt(sample var) to this (not variance to 250). */
@@ -560,7 +576,6 @@ class StateAnalyzer {
   static constexpr int REENTRY_WIN = 15 * HZ;
   /** At 10 Hz, 36000 samples = 1 h — matches SA_MAX_SAMPLES. */
   static constexpr int MAX_SESSION = 60 * 60 * HZ;
-  static constexpr float KNOWN_TOL = 0.1f;
   static constexpr int WINDOW = 10;
 
   AnalyzerState state_ = AnalyzerState::EMPTY;

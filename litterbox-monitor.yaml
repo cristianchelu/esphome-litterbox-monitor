@@ -1144,11 +1144,10 @@ script:
           // A cat was already scored in the event this one continues.
           bool continued = id(suppress_visit);
 
-          // What the analysis is about to run under. Taken now because
-          // finalize updates the cat weights, and the record must carry the
-          // values the verdict was made with.
+          // What the analysis runs under. The cat weights are the ones the
+          // visit started with: set_cat_weight may have changed them since.
           static BlobConfig blob_cfg;
-          for (int i = 0; i < 5; i++) blob_cfg.cat_weights_kg[i] = id(cat_weights)[i];
+          for (int i = 0; i < 5; i++) blob_cfg.cat_weights_kg[i] = get_analyzer().known_weight_g(i) / 1000.0f;
           blob_cfg.sd_threshold_g = id(elimination_std_dev_threshold).state;
           blob_cfg.tare_kg = id(tare_value);
           blob_cfg.auto_tare_kg = id(auto_tare_value);
@@ -1229,8 +1228,11 @@ script:
 
             if (cat_event) {
               int ci = result.detected_cat;
-              if (result.cat_weight > 0.0f) {
+              if (get_analyzer().weight_fits(ci, result.cat_weight)) {
                 id(cat_weights)[ci] = result.cat_weight / 1000.0f;
+              } else if (result.cat_weight > 0.0f) {
+                ESP_LOGW("CAT", "Cat %d not updated: %.2f kg can't be the same cat",
+                         ci + 1, result.cat_weight / 1000.0f);
               }
               if (!continued) {
                 id(cat_daily_visits)[ci]++;
