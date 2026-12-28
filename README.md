@@ -300,3 +300,7 @@ Home Assistant automation: when a cat's weight updates on one box, call
 ## Contributing
 
 Feel free to open an issue or pull request.
+
+## License
+
+[MIT](LICENSE). Use it, change it, build it into your own product.
