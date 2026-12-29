@@ -1,301 +1,245 @@
 # ESPHome Litterbox Monitor
 
-A DIY smart litterbox: four load cells under the box, an HX711, and an
-ESP32 running ESPHome. A state analyzer on the chip turns the raw 10 Hz
-weight signal into everything listed below — no camera, no cloud, no
-external compute — and surfaces it in Home Assistant as native sensors,
-buttons, and actions.
+A DIY smart litterbox: four load cells under the box, an HX711 and an ESP32
+running ESPHome. The chip works out everything below from the weight alone,
+with no camera, no cloud and no other computer involved, and Home Assistant
+gets it as ordinary sensors, buttons and actions.
 
-![Dashboard Overview](docs/dashboard.png)
+<p align="center">
+  <img src="docs/dashboard.svg" alt="Home Assistant dashboard following three litterbox visits and a scoop, and how the weight signal tells pee from poop"><br>
+  <sub>Real data from two real cats, sped up.</sub>
+</p>
 
 ## Features
 
-- **Knows which cat is which.** Identifies visiting cats by weight (up to 5)
-  and tracks each cat's weight over time — no collars, no cameras.
-- **Logs every visit.** Per-cat daily counts of visits, pees, and poops,
-  plus visit duration and total visits since the last scoop.
-- ***PoopSense.*** Tells #1 from #2 using nothing but the weight signal.
-  [How it works ->](docs/POOPSENSE.md)
-- **Tells you when to scoop.** Tracks how much waste has piled up since the
-  last clean — and detects the clean itself, so the counters reset on their
-  own when you scoop.
-- **Tells you when to deep clean, and notices when you do.** Configurable
-  reminder for full litter changes; put the washed box back empty and the
-  timer restarts on its own. [How it works ->](docs/BOX_TRACKING.md)
-- **Watches the litter level.** Estimates how much litter is left in the box
-  so you know when to top up, and counts each bag you pour in.
-- **Takes care of itself.** Re-zeroes against the bare board whenever the box
-  comes off, and tells a scoop from a top-up from you lifting the whole thing
-  to clean underneath.
+- **Knows which cat is which**<br>
+  Recognises up to 5 cats by weight, without collars or cameras, and keeps
+  track of what each one weighs.
 
-## What You Need
+- **Tells pee from poop**<br>
+  *PoopSense* looks at how much the cat wobbles while it goes. It also knows
+  when a cat did both, or only came to look around.
+  [How it works](docs/POOPSENSE.md)
+
+- **Counts every visit**<br>
+  Visits, pees and poops per cat, per day, and how long the last visit took.
+
+- **Notices when you scoop**<br>
+  Shows how much waste has piled up and how many visits there were since the
+  last scoop, and starts over by itself when you clean.
+  [How it works](docs/BOX_TRACKING.md)
+
+- **Watches the litter level**<br>
+  Shows how much litter is left, in kilograms and as a percentage, and notices
+  when you top it up.
+
+- **Reminds you to deep clean**<br>
+  Counts down the days to the next full litter change. Put the washed box back
+  empty and the countdown restarts.
+
+- **Keeps its own zero**<br>
+  Corrects any drift whenever the box comes off the board, and isn't fooled
+  when you lift the whole thing to clean underneath.
+
+- **Warns you when the scale is off** *(experimental)*<br>
+  Litter stuck under the board or a foot that isn't sitting flat makes the
+  readings wander in a way a cat can't.
+  [How it works](docs/BOX_TRACKING.md#base-stability)
+
+- **Sets up from Home Assistant**<br>
+  Calibrate the scale, set the cats' weights and adjust the settings without
+  flashing again.
+
+- **Works on its own**<br>
+  Everything is worked out on the ESP32. If you want to dig deeper, it can also
+  send the full recording of each visit over MQTT.
+  [What it sends](docs/REFERENCE.md#visit-records-over-mqtt)
+
+## Contents
+
+Build it, in this order:
+
+1. [What you need](#what-you-need)
+2. [Assembly](#assembly)
+3. [Firmware](#firmware)
+4. [Calibration](#calibration)
+
+Look things up:
+
+| Document | What's in it |
+|---|---|
+| [Reference](docs/REFERENCE.md) | Every sensor, setting, button and action, and the MQTT visit records |
+| [Choosing load cells](docs/LOAD_CELLS.md) | Sizing formula, worked examples and resolution table |
+| [PoopSense](docs/POOPSENSE.md) | How it recognises cats and tells pee from poop, and where it falls short |
+| [Box tracking](docs/BOX_TRACKING.md) | How it recognises scoops, top-ups and deep cleans, and what to do when it doesn't |
+
+## What you need
 
 ### Load cells
 
-- 4× strain gauge load cells, one per corner of the baseboard (commonly
-  available on AliExpress); 5-12.5 kg each covers most setups.
-- Sizing is a balancing act: strong enough to survive the cat's landing,
-  small enough that PoopSense can still see grams. For a typical
-  single-cat setup, 4× 6-8 kg cells hit the sweet spot.
-- The full math — sizing formula, worked examples, and resolution table —
-  lives in the **[load cell sizing guide](docs/LOAD_CELLS.md)**.
+Four strain gauge load cells, one per corner of the baseboard. For a typical
+single-cat setup, 6-8 kg each is the sweet spot: strong enough to survive the
+cat's landing, small enough that PoopSense can still see grams. For a big cat
+or an XL box, work it out with the [sizing guide](docs/LOAD_CELLS.md).
 
-### Load cell amplifier (HX711)
+### HX711 amplifier
 
-- Any HX711 breakout board will work, BUT:
-- Boards with separate `VCC` (5V for load cells) and `VDD` (3.3V for ESP32 logic) are recommended for best accuracy.
-  - Recommended, known good example: [Sparkfun HX711 v1.1](https://www.sparkfun.com/sparkfun-load-cell-amplifier-hx711.html)
-  - _BEWARE_ Some no-name breakout boards have separate `VCC` and `VDD` pins but
-    electrically tie them together. Supplying 5V to these _will_ kill the esp chip.
-    Validate these with a multimeter before applying power.
+Any HX711 board works. The most accurate ones have separate `VCC` (5 V for the
+load cells) and `VDD` (3.3 V for the ESP32) pins, like the
+[SparkFun HX711 v1.1](https://www.sparkfun.com/sparkfun-load-cell-amplifier-hx711.html).
+
+> [!WARNING]
+> Some no-name boards have both pins but tie them together. Supplying 5 V to
+> one of these _will_ kill the ESP32. Check with a multimeter that `VCC` and
+> `VDD` aren't connected before applying power.
 
 ### ESP32
 
-- Use a variant with a **hardware FPU**: the classic ESP32 (what the config
-  targets) or the ESP32-S3. For an S3 set `board: esp32-s3-devkitc-1` and
-  pick HX711 pins that exist on it (the development build runs on an
-  ESP32-S3 Super Mini with `GPIO13`/`GPIO12`).
-- PoopSense leans on float math — per-sample filtering at 10 Hz and
-  standard-deviation crunching at 0.1 g precision after every visit — so
-  variants that emulate floats in software (S2, C3, C6) are untested.
+A classic ESP32, which the configuration targets, or an ESP32-S3. Both have a
+hardware FPU, which PoopSense's math leans on. The S2, C3 and C6 don't, and are
+untested.
 
 ### Litterbox and base
 
-- For large breeds, the [IKEA SAMLA 79x57x18 cm/55 l](https://www.ikea.com/us/en/p/samla-box-with-lid-clear-s39440814/#content)
-  is a good DIY litterbox.
-- Can be paired with a suitable [IKEA KOMPLEMENT](https://www.ikea.com/gb/en/p/komplement-shelf-white-90277961/)
-  shelf as a base.
+Any box on a stiff, flat board. For large breeds, the
+[IKEA SAMLA 79x57x18 cm/55 l](https://www.ikea.com/us/en/p/samla-box-with-lid-clear-s39440814/#content)
+makes a good litterbox, and a
+[KOMPLEMENT](https://www.ikea.com/gb/en/p/komplement-shelf-white-90277961/)
+shelf a good base.
 
-### Calibration tools
+### For calibration
 
-You'll also want these on hand for the calibration step later:
-
-- A known good kitchen scale.
-- A bathroom scale (for weighing the cats).
-- Calibration weights adding up to roughly your everyday load — box +
-  litter + cat (~20 kg on the XL build). Several small water bottles work
-  great; one big jug does not — see [Calibration](#calibration) for why.
+- A kitchen scale you trust.
+- A bathroom scale, to weigh the cats.
+- Several water bottles, together about as heavy as the box, the litter and the
+  cat (20 kg on the XL build).
 
 ## Assembly
 
-Follow this great [SparkFun HX711 Hookup Guide](https://learn.sparkfun.com/tutorials/load-cell-amplifier-hx711-breakout-hookup-guide/all)
-for wiring the load cells to the HX711 and mounting them under the baseboard.
+Wire the load cells to the HX711 and mount them under the baseboard, following
+SparkFun's
+[HX711 Hookup Guide](https://learn.sparkfun.com/tutorials/load-cell-amplifier-hx711-breakout-hookup-guide/all).
 
-Wire the HX711 to the ESP32. The configuration defaults to:
+Then wire the HX711 to the ESP32:
 
 | HX711 pin | ESP32 pin |
 |---|---|
 | `DOUT` / `DT` | `GPIO16` |
 | `SCK` / `CLK` | `GPIO4` |
 
-You can use different pins — just update the `hx711` sensor section of the
-YAML to match your wiring.
+Other pins work too, as long as you change them in the YAML.
 
-## Firmware Setup
+## Firmware
 
-Needs ESPHome 2025.12 or newer.
+You need ESPHome 2025.12 or newer.
 
-1. Clone this repo (or copy [`litterbox-monitor.yaml`](litterbox-monitor.yaml),
+1. Clone this repo, or copy these five files into one directory:
+   [`litterbox-monitor.yaml`](litterbox-monitor.yaml),
    [`state_analyzer.h`](state_analyzer.h), [`visit_blob.h`](visit_blob.h),
-   [`visit_store.h`](visit_store.h) and [`wobble_meter.h`](wobble_meter.h) into
-   the same directory — all five are required).
+   [`visit_store.h`](visit_store.h) and [`wobble_meter.h`](wobble_meter.h).
 
-2. Create a `secrets.yaml` next to them defining:
-   `wifi_ssid`, `wifi_password`, `litterbox_api_key`, `litterbox_ota_password`,
-   `litterbox_ap_password`, and `mqtt_broker` (host or IP of an MQTT broker).
-   Home Assistant talks to the device over the native API as before; the
-   broker only receives the visit record — every sample the analyzer saw,
-   plus its verdict — so a visit can be replayed off the device. Each visit
-   is one retained message, journaled to a 512 KB flash partition first and
-   shipped from there, so a broker that was down for a week gets every
-   visit when it comes back. The `mqtt:` block carries placeholder
-   credentials (`litterbox`/`litterbox`); change them to whatever your
-   broker expects.
+2. Create a `secrets.yaml` next to them:
 
-3. Edit the `substitutions` block at the top of the YAML:
+   ```yaml
+   wifi_ssid: "..."
+   wifi_password: "..."
+   litterbox_api_key: "..."      # 32 random bytes, in base64
+   litterbox_ota_password: "..."
+   litterbox_ap_password: "..."  # for the fallback hotspot, 8 characters or more
+   mqtt_broker: "..."            # host name or IP address
+   ```
 
-   - **`cats`** — your cat names (e.g. "Fluffy", "Whiskers", "Mittens").
-     1-5 cats are supported; add or remove entries as needed. Only the cats
-     you define will have corresponding weight and daily visit sensors in
-     Home Assistant, so configure this before first flashing. (After
-     flashing, you'll set each cat's weight with the `set_cat_weight`
-     action — see [Calibration](#calibration).)
-   - **`timezone`** — your local timezone (used by the daily counters).
+   `openssl rand -base64 32` makes a suitable API key. The MQTT broker only
+   receives [visit records](docs/REFERENCE.md#visit-records-over-mqtt). Home
+   Assistant doesn't need it.
 
-4. If you wired the HX711 to different GPIO pins, update the `hx711` sensor
-   section accordingly (see [Assembly](#assembly)).
+3. Edit `litterbox-monitor.yaml`:
 
-5. Flash with ESPHome over USB the first time: the journal partition
-   changes the partition table, which OTA never touches. Saved calibration
-   does not survive that table change, so re-tare afterwards. Don't skip
-   this: the device only keeps the last seven minutes of a visit in RAM
-   and reads the rest back from the journal, so without the partition a
-   longer visit is still counted but gets no verdict.
+   - **`cats`**, at the top: your cats' names, 1 to 5 of them. Each one gets its
+     own sensors in Home Assistant.
+   - **`timezone`**, below it: daily counts start over at midnight there.
+   - **`mqtt`**: the username and password your broker expects, instead of
+     `litterbox`/`litterbox`.
+   - **`hx711`**: the pins, if you wired it differently.
+   - On an ESP32-S3, set `board: esp32-s3-devkitc-1` and pick HX711 pins that
+     exist on it. The development build is an ESP32-S3 Super Mini with
+     `GPIO13` for `DOUT` and `GPIO12` for `SCK`.
+
+4. Flash it with ESPHome, **over USB the first time**. Updates can go over WiFi.
+
+   If you are updating from a version without MQTT, that update has to go over
+   USB too, because the flash is divided differently. It also erases the
+   calibration and the cats' weights, so set those again.
 
 ## Calibration
 
-1. Gather calibration weights adding up to roughly what the cells will
-   carry day to day — box + litter + cat (~20 kg on the XL build) — and
-   measure them to the nearest gram in batches your kitchen scale is
-   comfortable with (2 L bottles, two at a time, on a "5 kg max" scale).
+You do this once, from the monitor's device page in Home Assistant. Enable the
+`Raw Weight` sensor there first, as it's off by default.
 
-   Several small bottles at working load beat one big jug: scales are
-   only accurate mid-range — [here's why](docs/LOAD_CELLS.md#the-calibration-weight).
+### Scale
 
-2. Set the `Calibration Known Weight` number entity to the weight
-   you measured (in grams).
+1. Weigh the water bottles on the kitchen scale to the nearest gram, in batches
+   it can handle, and add them up. Several small bottles beat one big jug:
+   [here's why](docs/LOAD_CELLS.md#the-calibration-weight).
+2. Enter the total, in grams, as `Calibration Known Weight`.
+3. Stand the base on a flat, level surface with **nothing on it**. Use shims if
+   you need to.
+4. Press `Calibrate Scale`, and give it 10 seconds to settle.
+5. Put the bottles on the base and press `Calibrate Scale` again.
 
-3. Make sure the constructed base is **without anything on top**, resting on
-   a **flat and level** surface. Use shims if you need to.
+`Raw Weight` should now show what the bottles weigh, and `Calibration Last
+Performed` the current time. If not, look for errors in the ESPHome log and
+repeat steps 3 to 5.
 
-4. Press the `Calibrate Scale` button. This will capture the zero point (tare).
+### Litterbox
 
-5. Place the known weights on the base and press the `Calibrate Scale`
-   button again. This will complete the calibration process.
+1. Put the empty litterbox on the base and enter what `Raw Weight` shows as
+   `Empty Box Weight`, in grams. You can skip this, but then deep cleans aren't
+   detected and `Litter Remaining` includes the box.
+2. Add the litter and press `Reset Clean`.
+3. To get `Litter Level` as a percentage, enter what `Litter Remaining` shows
+   as `Full Litter Weight`.
 
-   The "Raw weight" sensor should now read the weight you placed on it,
-   and the "Calibration Last Performed" sensor should read the current time.
-   If this is not the case, consult the ESPHome logs for errors and repeat
-   steps 2-5.
+### Cats
 
-6. ***Optional*** Fill in "Empty Box Weight" number entity to the weight of the
-    empty litterbox (in grams). This will improve the accuracy of the
-    "Litter Remaining" sensor, and it is how a deep clean is recognised: the
-    box coming back within 150 g of this weight. You can place the box on the
-    monitor and read the "Raw weight" sensor to get this value.
+Weigh yourself on the bathroom scale, then again holding each cat, and
+subtract. Within 10% is close enough.
 
-7. Set the litterbox on top, add the litter and trigger the `Reset clean` button.
+Then give the monitor each weight in kg with the
+[`set_cat_weight`](docs/REFERENCE.md#set_cat_weight) action, numbering the cats
+in the order you named them. From then on it updates the weights itself.
 
-   ***Optional*** Copy the "Litter Remaining" reading into the "Full Litter
-   Weight" number entity to get "Litter Level" percentage estimates.
-
-8. Take the approximate weight of your cats (within 10%).
-
-   This can be easily done with weighing yourself on a bathroom scale,
-   then weighing yourself again while holding each cat, and
-   subtracting the difference.
-
-   Use the `set_cat_weight` action within Home Assistant to set
-   an initial value for each cat's weight, in the order you defined them
-   in the configuration (see [Actions](#actions-services) below).
-
-That's it — the monitor is ready to use.
-
-## Reference
-
-### Sensors and Entities
-
-- **Cat 1-5 Weight:** Last weight stored for each cat when PoopSense identifies
-  them on a visit (only enabled cats are visible). Unknown until set with
-  `set_cat_weight`.
-- **Cat 1-5 Daily Visits:** Number of visits per day for each cat (only enabled cats are visible).
-- **Cat 1-5 Daily Pee:** Number of urination events today for each cat (only enabled cats are visible).
-- **Cat 1-5 Daily Poops:** Number of defecation events today for each cat (only enabled cats are visible).
-- **Elimination Type:** Text sensor reporting `no_elimination`,
-  `urination`, `defecation`, `both`, or `unknown` after each analyzed activity.
-- **Event Duration:** Seconds for the activity window that was analyzed (updated
-  when PoopSense runs at the end of activity).
-- **Waste Weight:** Estimated total accumulated waste (grams) since last clean.
-- **Litter Remaining:** Estimated remaining litter (kg).
-- **Litter Level:** The same estimate as a percentage of "Full Litter Weight".
-  Unavailable until you set that number.
-- **Visits:** Number of cat visits since last clean.
-- **Deep Clean Timer:** Days left until next recommended deep clean / litter change.
-- **Deep Clean Due:** The same deadline as a timestamp, so it survives reboots
-  on both ends and shows up before the clock has synced.
-- **Calibration Last Performed:** Timestamp of the last completed scale
-  calibration. Unavailable until one has been run.
-- **Litter Added:** Grams poured in at the last top-up or deep clean.
-- **Maintenance:** Event entity that fires `scoop`, `top_up`, `deep_clean` or
-  `lifted` (the whole monitor was picked up and put back) once the counters
-  have been updated. Use it as an automation trigger.
-  [How it works ->](docs/BOX_TRACKING.md)
-- **Elimination Std Dev:** Diagnostic; the standard deviation (grams) of the
-  elimination window PoopSense classified last. Compare it with the
-  Classification Threshold when tuning.
-- **State Machine:** Diagnostic text sensor with the analyzer's current
-  phase: `empty`, `entering`, `occupied`, `eliminating` or `gap`.
-- **Occupancy, Activity, Vibration:** Diagnostic sensors for physical presence,
-  combined activity, and scale jitter.
-- **Cat Event:** Diagnostic occupancy-style hint when tared weight is close to a
-  known cat for 2+ seconds (used internally for activity; PoopSense does the
-  full visit analysis when activity ends).
-- **Box State:** Diagnostic text sensor: `normal`, `lifted` (monitor in the
-  air), `off` (bare board) or `empty` (washed box back, nothing in it yet).
-- **Measured Box Weight:** Diagnostic; what the empty box weighed when it last
-  came back from a deep clean, to compare with the Empty Box Weight setting.
-- **Zero Drift:** Diagnostic; what the bare board read the last time the box
-  was off, before the zero was corrected.
-- **Base Stability** *(experimental)*: Reports a problem when recent visits
-  wobbled in a way a cat can't cause, such as with debris under the board or a
-  foot not sitting flat. It is only a warning: visits are still recorded as
-  usual.
-  [How it works ->](docs/BOX_TRACKING.md#base-stability)
-- **Scale Wobble:** Diagnostic; how far the average weight wandered during the
-  last visit, in grams. Under 100 is normal.
-- **Raw/Unfiltered/Tared Weight:** Diagnostic weight readings.
-- **Analog sensor value:** Diagnostic (disabled by default); the raw HX711
-  count before calibration is applied.
-- **WiFi Signal:** Diagnostic RSSI in dBm, published once a minute as the median
-  of four samples.
-
-### Number Entities
-
-- **Litter Change Interval:** Configure the number of days between deep clean reminders (7-30 days, default: 30).
-- **Classification Threshold:** Standard deviation threshold (in grams) that separates urination from defecation. The default of 4 g works well out of the box; raise it if defecation events are being over-reported, lower it if they're being missed.  See [PoopSense](docs/POOPSENSE.md) for details.
-- **Calibration Known Weight:** Weight of calibration objects used during scale setup, in grams (1 g steps, up to 40 kg). Kept across reboots.
-- **Empty Box Weight:** Weight of the empty litterbox for improved litter remaining calculations. Also what deep-clean detection compares against; left at 0, deep cleans are not detected.
-- **Full Litter Weight:** How much litter (in kg) a freshly filled box holds — what the "Litter Level" percentage counts as 100%. Left at 0, that sensor stays unavailable.
-
-### Buttons
-
-- **Reset Deep Clean Timer:** Resets the deep clean countdown.
-- **Reset Clean:** Resets tare, litter, waste, and visit counters.
-
-  Only required if the automatic clean detection failed.
-- **Calibrate Scale:** Runs the two-step calibration: first press tares the
-  bare board, second press (with the known weight on) sets the span. See
-  [Calibration](#calibration).
-
-### Actions (Services)
-
-- `set_cat_weight`: Set a cat's weight manually via Home Assistant or API.
-  - Parameters: `cat` (int, 1-5), `weight` (float, kg, 0-20; 0 clears the slot)
-  - Example: To set Cat 1's weight to 5.2kg, call `set_cat_weight` with `cat=1`, `weight=5.2`.
-  - Answers with an error when the cat or the weight is out of range.
-- `get_cats`: List the cats you named, with the number `set_cat_weight` takes
-  for each and its stored weight.
-  - Returns: `{"match_tolerance": 0.1, "cats": [{"id": 1, "name": "Cat 1", "weight": 5.2}]}`,
-    weight in kg, 0 when none is stored. A reading within `match_tolerance` of a
-    weight, as a share of it, counts as that cat.
-
-### Synchronize Multiple Litterboxes
-
-Running more than one litterbox? Keep the cat weights in sync with a small
-Home Assistant automation: when a cat's weight updates on one box, call
-`set_cat_weight` on the others.
+That's it. The monitor is ready to use.
 
 ## Roadmap
 
-- [x] Runtime assisted calibration.
-- [x] Easier adding/removing of pets.
-- [x] Distinguish urination/defecation/no-waste events.
-- [x] Automatic zero calibration whenever the box comes off the board.
-- [ ] Calculate trends and alert for outliers.
-- [ ] Distinguish cats of similar weight.
-- [x] Automatic deep clean detection.
-- [x] Litter top-up detection.
+- [x] Runtime assisted calibration
+- [x] Easier adding/removing of pets
+- [x] Distinguish urination/defecation/no-waste events
+- [x] Automatic zero calibration whenever the box comes off the board
+- [x] Automatic deep clean detection
+- [x] Litter top-up detection
 - [x] Error state detection (debris stuck underneath, box misaligned), experimental
+- [ ] Report a visit as unknown when two cats are too close in weight to tell apart
+
+Trends, alerts for outliers and telling apart cats of similar weight are out of
+scope for now\*. They belong in
+[Pet Assistant](https://github.com/cristianchelu/cat-health), which has the
+history from every device in the house and can work with cameras.
+
+\* Weight alone won't get there, but an ESP32-S3 with a camera, or other sensors
+such as gas, may make a single-device approach possible later.
 
 ## Acknowledgements
 
-- [Andy Bradford's Blog post](https://andybradford.dev/2022/06/02/internet-of-poop-how-and-why-i-built-a-smart-litter-tray/)
+- [Andy Bradford's blog post](https://andybradford.dev/2022/06/02/internet-of-poop-how-and-why-i-built-a-smart-litter-tray/),
   for the initial inspiration
-- [markusressel/ESPHome-Smart-Scale](https://github.com/markusressel/ESPHome-Smart-Scale) for
-  the auto-tare smart scale code
-- [DIY Cat Village](https://www.youtube.com/watch?v=PIszxXKy8H4) Youtube channel for the IKEA litterbox hack
-- [Purina Petivity](https://www.petivity.com/products/smart-litter-box-monitor)
-  for not offering an XL version and propelling this DIY project.
+- [markusressel/ESPHome-Smart-Scale](https://github.com/markusressel/ESPHome-Smart-Scale),
+  for the auto-tare smart scale code
+- [DIY Cat Village](https://www.youtube.com/watch?v=PIszxXKy8H4) on YouTube, for
+  the IKEA litterbox hack
+- [Purina Petivity](https://www.petivity.com/products/smart-litter-box-monitor),
+  for not offering an XL version and propelling this DIY project
 
 ## Contributing
 

@@ -1,0 +1,154 @@
+# Reference
+
+Everything the monitor adds to Home Assistant, and what it sends over MQTT.
+To build and set one up, start with the [README](../README.md).
+
+- [Cats](#cats)
+- [Litterbox](#litterbox)
+- [Settings](#settings)
+- [Buttons](#buttons)
+- [Actions](#actions)
+- [Diagnostics](#diagnostics)
+- [Visit records over MQTT](#visit-records-over-mqtt)
+- [More than one litterbox](#more-than-one-litterbox)
+
+Entities marked *off by default* exist but are disabled. Enable them from the
+device's page in Home Assistant.
+
+## Cats
+
+One set per cat, using the names from the `cats` list in the YAML. Daily
+counts start over at midnight in the configured timezone.
+
+| Entity | Unit | What it tells you |
+|---|---|---|
+| **Weight** | kg | The cat's stored weight, updated when it is recognised on a visit. Unknown until you set it with [`set_cat_weight`](#set_cat_weight). |
+| **Daily Visits** | | Visits today. |
+| **Daily Pee** | | Urinations today. |
+| **Daily Poops** | | Defecations today. |
+
+## Litterbox
+
+| Entity | Unit | What it tells you |
+|---|---|---|
+| **Activity** | | On while something is happening in or around the box. |
+| **Elimination Type** | | Result of the last event: `urination`, `defecation`, `both`, `no_elimination` or `unknown`. See [PoopSense](POOPSENSE.md). |
+| **Event Duration** | s | How long the last event took. |
+| **Visits since clean** | | Cat visits since the last scoop or deep clean. |
+| **Waste Weight** | g | Estimated waste in the box since the last scoop or deep clean. |
+| **Litter Remaining** | kg | Estimated litter left in the box. |
+| **Litter Level** | % | Litter Remaining as a share of Full Litter Weight. Unavailable until you set that. |
+| **Litter Added** | g | Litter poured in at the last top-up or deep clean. *Off by default.* |
+| **Deep Clean Timer** | days | Days left until the next deep clean. |
+| **Deep Clean Due** | | The same deadline as a date and time. |
+| **Maintenance** | | Event that fires `scoop`, `top_up`, `deep_clean` or `lifted` once the counters are updated. Made for automations. See [Box Tracking](BOX_TRACKING.md). |
+| **Base Stability** | | *Experimental.* Reports a problem when recent visits wobbled in a way a cat can't cause, such as with debris under the board. Visits are still recorded as usual. See [Base stability](BOX_TRACKING.md#base-stability). |
+| **Calibration Last Performed** | | When the scale was last calibrated. |
+
+## Settings
+
+All of these are kept across reboots.
+
+| Entity | Range | Default | What it does |
+|---|---|---|---|
+| **Litter Change Interval** | 7-30 days | 30 | Time between deep clean reminders. |
+| **Calibration Known Weight** | 1000-40000 g | 1000 | Total of the weights you calibrate with. |
+| **Empty Box Weight** | 0-10000 g | 0 | Subtracted to get Litter Remaining, and used to recognise a deep clean. At 0, deep cleans are not detected. |
+| **Full Litter Weight** | 0-20 kg | 0 | How much litter a freshly filled box holds, which Litter Level counts as 100%. At 0, Litter Level stays unavailable. |
+| **Classification Threshold** | 1-20 g | 4 | Standard deviation above which an elimination counts as a poop. Raise it if pees get reported as poops, lower it if poops get reported as pees. |
+
+The limits used to recognise scoops, top-ups and lifts are substitutions at
+the top of the YAML, each with a comment. [Box Tracking](BOX_TRACKING.md)
+explains how they are used.
+
+## Buttons
+
+| Button | What it does |
+|---|---|
+| **Calibrate Scale** | The first press zeroes the bare board. The second, with the known weight on it, finishes the [calibration](../README.md#calibration). |
+| **Reset Clean** | Zeroes the scale, the waste weight and the visits, and measures the litter again. You need it once after setup, and later only if a scoop wasn't detected. |
+| **Reset Deep Clean Timer** | Restarts the deep clean countdown. |
+
+## Actions
+
+### `set_cat_weight`
+
+Sets a cat's stored weight, which is how the monitor recognises it.
+
+| Parameter | Type | |
+|---|---|---|
+| `cat` | int | 1-5, in the order of the `cats` list |
+| `weight` | float | kg, 0-20. 0 clears it. |
+
+For example, `cat: 1` and `weight: 5.2` set the first cat to 5.2 kg. Values out
+of range are answered with an error.
+
+### `get_cats`
+
+Lists the cats you named, with the number `set_cat_weight` takes for each and
+the weight stored for it:
+
+```json
+{"match_tolerance": 0.1, "cats": [{"id": 1, "name": "Cat 1", "weight": 5.2}]}
+```
+
+Weights are in kg, 0 when none is stored. A reading counts as a cat when it is
+within `match_tolerance` of its weight, so 0.1 means 10%.
+
+### `calibration_tare` and `calibration_weight`
+
+The two presses of Calibrate Scale as separate actions. Call
+`calibration_tare` with the board bare, then `calibration_weight` with the
+weights on it and their total as `known_weight_kg` (float, in kg, unlike the
+Calibration Known Weight setting). Problems are reported in the ESPHome log.
+
+## Diagnostics
+
+For tuning, and for finding out why something was or wasn't detected.
+
+| Entity | Unit | What it tells you |
+|---|---|---|
+| **State Machine** | | What the analyzer sees right now: `empty`, `entering`, `occupied`, `eliminating` or `gap`. |
+| **Box State** | | `normal`, `lifted` (monitor in the air), `off` (bare board) or `empty` (washed box back, no litter yet). |
+| **Elimination Std Dev** | g | Median 1-second standard deviation of the weight during the last elimination, or the first one if that visit had several. Compare it with the Classification Threshold. |
+| **Scale Wobble** | g | How far the average weight wandered during the last visit. Under 100 is normal. |
+| **Tared Weight** | kg | Weight on the scale since the last event ended, so 0 when nobody is in the box. |
+| **WiFi Signal** | dBm | Signal strength, once a minute. |
+| **Raw Weight** | kg | Everything on the board, box and litter included. You need it for [calibration](../README.md#calibration). *Off by default.* |
+| **Unfiltered Weight** | kg | Every single reading, 10 a second, only during an event. *Off by default.* |
+| **Analog sensor value** | | The HX711's count, before calibration. *Off by default.* |
+| **Measured Box Weight** | g | What the empty box weighed after the last deep clean, to compare with Empty Box Weight. *Off by default.* |
+| **Zero Drift** | g | What the bare board read the last time the box was off, before the zero was corrected. *Off by default.* |
+| **Occupancy** | | On while there is weight in the box. *Off by default.* |
+| **Vibration** | | On while the reading is moving. *Off by default.* |
+| **Cat Event** | | On when the weight has been close to a known cat's for 2 seconds. *Off by default.* |
+
+## Visit records over MQTT
+
+Home Assistant talks to the monitor over ESPHome's native API and doesn't need
+MQTT. The broker only receives a record of each visit: every sample the
+analyzer saw, plus what it concluded, so that the visit can be replayed and
+studied elsewhere.
+
+| Topic | Content |
+|---|---|
+| `cathealth/litterbox/visit/last` | The last visit, retained, in the binary format described in [`visit_blob.h`](../visit_blob.h) |
+| `cathealth/litterbox/status` | `online` or `offline`, retained |
+
+Change the `mqtt_topic` substitution to publish somewhere else, which you'll
+need with more than one monitor on the same broker.
+
+Records are written to a 512 KB flash partition before they are sent. If the
+broker is down they wait there, about 100 typical visits' worth, and go out
+when it comes back.
+
+The analyzer needs that partition too. Only the last seven minutes of a visit
+fit in RAM and the rest is read back from flash, so without it a longer visit
+is counted but not classified. This is why the first flash
+[has to be over USB](../README.md#firmware).
+
+## More than one litterbox
+
+Each monitor keeps its own copy of the cats' weights. To keep them in step,
+add a Home Assistant automation that calls `set_cat_weight` on the other boxes
+whenever a cat's Weight changes on one.

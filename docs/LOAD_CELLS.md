@@ -60,10 +60,10 @@ years of daily use.
 ## The Resolution Ceiling
 
 Presence detection and plain weight tracking work on almost any sensibly
-sized cells. Waste-type classification doesn't: PoopSense separates
-urination from defecation on roughly **0.5 g** of standard-deviation
-daylight (see [its write-up](POOPSENSE.md#load-cell-selection) for where
-that number comes from), so quantization matters. Rule of thumb:
+sized cells. Waste-type classification doesn't: the lowest 5% of
+defecations land within roughly **0.5 g** of PoopSense's threshold (see
+[its write-up](POOPSENSE.md#load-cell-selection) for where that number comes
+from), so quantization matters. Rule of thumb:
 
 - **<= 0.25 g/count**: plenty of room
 - **0.25-0.5 g/count**: workable, tighter on edge cases

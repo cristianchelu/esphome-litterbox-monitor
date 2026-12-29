@@ -61,6 +61,13 @@ whatever the weight matcher thought.
 A rise that goes inert also ends the event on the spot instead of waiting
 for the inactivity timeout.
 
+This is a real litter change, shortened to the parts that matter. While the box
+is off there is no verdict. The empty box then has to sit still for 3 s to count
+as a `deep_clean`, and the two bags are reported as one `top_up` once the litter
+has been left alone for 30 s:
+
+![Absolute weight during a litter change: box off, board lifted, empty box back on, two bags of litter poured in](litter-change.svg)
+
 ### Zero check
 
 Whenever the box is off and the bare board holds stable for 3 s, whatever it
@@ -93,6 +100,11 @@ under 40 g and 98 % under 100 g. Anything over `wobble_threshold` (100 g)
 counts as wobbly. Visits with less than about 25 s at full weight get no
 score.
 
+The same cat on two visits, two days apart. By the second one, litter had got
+stuck under the board:
+
+![Scale Wobble of 39 g on a healthy scale and 558 g with litter stuck under the board](wobble.svg)
+
 One wobbly visit proves little, so **Base Stability** waits for a pattern:
 
 | visit | doubt, out of 8 |
@@ -105,6 +117,11 @@ It turns on at 8 and off after two clean visits in a row. A cat with its back
 legs on the floor shifts its weight constantly, which looks like a bad scale
 and isn't, hence the +1. "Surely in" means the cat peed or pooped, left 15 g
 or more, or reached the weight of the heaviest cat you have set.
+
+Replayed over the week around that second visit, it turns on at the next wobbly
+one and clears after two clean ones:
+
+![Scale Wobble and doubt for each visit of a week, with five wobbly visits in a row](base-stability.svg)
 
 Replayed over those 29 months, it caught all 13 stretches where the scale was
 off, typically 13 hours after they began, and came on 7 times without one. The

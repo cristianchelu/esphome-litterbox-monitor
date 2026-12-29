@@ -28,15 +28,15 @@ While a cat is settled and actively eliminating, the scale is essentially a
 very sensitive motion sensor.  The key observation:
 
 - **Urination** is a low-motion event.  The cat holds still, and the
-  scale reading barely moves.  Weight variance during this period is
-  **low** (standard deviation typically < 4 g).
+  scale reading barely moves.  Standard deviation over any one second
+  is **low** (typically < 4 g).
 
 - **Defecation** involves periodic muscular effort.  The cat shifts, braces,
   and pushes.  These micro-movements cause the scale reading to wobble.
-  Weight variance is **noticeably higher** (standard deviation > 4 g).
+  Standard deviation is **noticeably higher** (> 4 g).
 
-That's it.  The entire classifier is a single threshold on the standard
-deviation of the weight signal during an elimination window.  The rest of
+That's it.  The entire classifier is a single threshold on the short-term
+standard deviation of the weight signal during an elimination window.  The rest of
 the machinery is just figuring out where that window actually is.
 
 ## How It Works
@@ -46,28 +46,34 @@ on the scale in real time, sample by sample at 10 Hz.
 
 ### The State Machine
 
-```
-EMPTY --> ENTERING --> OCCUPIED <--> ELIMINATING
-  ^                      |  ^
-  | timeout              |  | weight returns
-  +-------- GAP <--------+--+
-```
+![The states of a visit and what moves it from one to the next](states.svg)
 
 | State | Meaning |
 |---|---|
 | **EMPTY** | Nothing on the scale. Waiting for weight to cross the entry threshold. |
-| **ENTERING** | Something stepped on. Weight is rising and not yet settled. |
+| **ENTERING** | Something stepped on, or the cat partially stepped off. Weight is not yet settled. |
 | **OCCUPIED** | Weight is present and roughly matches a known cat, but readings are still moving around. The cat is shifting, digging, or getting comfortable. |
 | **ELIMINATING** | Weight is stable and close to a known cat value. The cat is sitting still -- likely doing its business. |
-| **GAP** | Weight dropped below threshold briefly (repositioning, partial step-off). If weight returns, the session resumes; if the gap times out, the session ends. |
+| **GAP** | Weight dropped below threshold briefly (repositioning, stepping off). If weight returns, the session resumes; if the gap times out, the session ends. |
 
-The transition from `OCCUPIED` to `ELIMINATING` is gated by a rolling variance
-check over a 1-second window (is the cat holding reasonably
-still?), combined with the weight being within 10% of a known cat.
+The transition from `OCCUPIED` to `ELIMINATING` is gated by a rolling
+standard deviation check over a 1-second window (< 16 g -- is the cat holding
+reasonably still?), combined with the weight being within 10% of a known cat.
 When the cat starts moving again, it drops back to `OCCUPIED`.
 
-This means a single visit can have **multiple** `ELIMINATING` periods --
-the cat may urinate, shift, then defecate.
+Two representative visits from the same cat show what the state machine
+actually sees -- the `ELIMINATING` window lands right where the cat holds
+still.  Standard deviation is on a log scale, since digging sits one to two
+orders of magnitude above either elimination type.
+
+![Example visit classified as urination, with a median standard deviation of 1.5 g](visit-urination.svg)
+
+![Example visit classified as defecation, with a median standard deviation of 7.3 g](visit-defecation.svg)
+
+A single visit can also have **multiple** `ELIMINATING` periods --
+the cat may urinate, shift, then defecate:
+
+![Example visit classified as both: urination at 1.3 g, then defecation at 7.1 g four minutes later](visit-both.svg)
 
 ### Post-Processing
 
@@ -75,17 +81,33 @@ When activity ends, the raw state timeline goes through cleanup:
 
 1. **Merge**: Short `OCCUPIED` blips (< 1.5 s) sandwiched between two
    `ELIMINATING` periods get absorbed into one continuous elimination --
-   these are just transient body shifts, not real state changes.
+   these are just transient body shifts, not real state changes.  Only
+   applies if both neighbors last longer than 1 s.
 2. **Downgrade**: `ELIMINATING` periods shorter than 8 seconds are demoted to
    `OCCUPIED` -- too brief to be a real elimination event.
 3. **Collapse**: Consecutive periods of the same state get merged.
 
-### Standard Deviation Calculation
+### Motion Metric
 
-For each surviving `ELIMINATING` period, the population standard deviation of
-the raw weight samples is computed.  The first and last 10 samples (~1 s
-each) are trimmed to avoid transition noise from the cat settling in or
-getting up.
+Each surviving `ELIMINATING` period is reduced to a single number:
+
+1. **Trim**: The first and last 10 samples (~1 s each) are dropped to avoid
+   transition noise from the cat settling in or getting up.
+2. **Split**: The rest is cut into 1-second windows (10 samples).
+3. **Measure**: The population standard deviation is computed within each
+   window.
+4. **Median**: The median across all windows is the result.
+
+Earlier versions used one standard deviation over the whole period, where two
+or three seconds of movement were enough to misclassify an otherwise still
+urination.  The median ignores those, and the short windows keep any slow
+drift of the scale itself out of the result.  On the [validation
+data](#validation), this reduced misclassified urinations from 64 to 2 out of
+840, at the cost of four more misclassified defecations (from 2 to 6 out of
+290).
+
+The result is exposed as "Elimination Std Dev".  For visits with more than
+one elimination, only the first is reported.
 
 ### Classification
 
@@ -97,8 +119,8 @@ getting up.
 | Two periods, one below and one above | `both` |
 | Anything else | `unknown` |
 
-The 4 g threshold (`SA_URINATION_STD_DEV_THRESHOLD_G`, `"Classification Threshold"`) 
-is the only tunable for classification, and in practice it separates 
+The 4 g threshold (`SA_URINATION_STD_DEV_THRESHOLD_G`, `"Classification Threshold"`)
+is the only tunable for classification, and in practice it separates
 the two behaviors cleanly.
 
 
@@ -127,7 +149,8 @@ degrades the figure over time.
 
 Of the qualifying stable periods, the longest continuous stretch is
 selected and its mean reported.  This is computed independently of the
-identity vote.
+identity vote, so the two are cross-checked at the end: a weight more than
+10% off the identified cat's stored weight is not saved.
 
 ## Validation
 
@@ -137,21 +160,31 @@ via a webcam pointed at the litterbox.  Not a huge sample, but enough to
 tune the heuristics with confidence that no events were missed or
 mislabeled.
 
-Plotting every tagged event by its elimination-phase standard deviation
-tells the story pretty clearly -- urination clusters low, defecation
-sits higher, and the gap between the two is real if not enormous.
+The current version was later replayed against 29 months of recordings from
+the same household.  These are all the visits tagged as either urination or
+defecation where exactly one `ELIMINATING` period was found:
 
-![elimination variance by tagged waste type](plot.png)
+![Histogram of elimination standard deviation by tagged waste type](std-dev.svg)
 
-Two representative visits show what the state machine actually sees.
-Weight signal and rolling variance are overlaid with the state timeline
--- you can see the `ELIMINATING` window land right where the cat holds
-still, with variance near zero for urination and visibly elevated for
-defecation.
+| | Visits | Std dev (middle 95%) | Misclassified |
+|---|---|---|---|
+| Urination | 840 | 0.9-2.1 g | 2 |
+| Defecation | 290 | 4.2-9.2 g | 6 |
 
-| Urination | Defecation |
-| --- | --- |
-| ![Example visit classified as urination](event-example-urination.png) | ![Example visit classified as defecation](event-example-defecation.png) |
+Urination clusters tightly, defecation is more spread out, with its lower end
+close to the threshold.
+
+Most of the remaining errors come from finding the window, not from the
+threshold.  Across all 1955 tagged visits, including `both` and
+`no_elimination`, the final classification matched the tag 91% of the time.
+The most common failure is a spurious `ELIMINATING` period -- a pause mistaken
+for an elimination, or a second period where there was only one.
+
+Some caveats: the data comes from the same cats and scale the heuristics were
+tuned on, so other setups will likely do somewhat worse.  Tags were verified
+by hand, but mostly pre-filled with the classifier's own guess.  Most visits
+were also recorded through Home Assistant at ~7 Hz rather than the native
+10 Hz.
 
 ## Known Limitations
 
@@ -164,11 +197,11 @@ defecation.
 
 - **Vigilant cats produce false positives.**  A cat that sits motionless
   while scanning for threats looks identical to a cat that's urinating --
-  both present as low-variance stillness on the scale.  If your cat tends
+  both present as low-motion stillness on the scale.  If your cat tends
   to freeze and surveil mid-visit, expect occasional phantom urination
   events.
 
-- **Diarrhea reads as urination.**  The variance signal depends on the
+- **Diarrhea reads as urination.**  The motion signal depends on the
   physical effort of normal defecation -- the cat braces and shifts, and
   the scale picks that up.  Loose stool passes without any of that, so
   the reading looks identical to urination.  This is worth keeping in
@@ -182,11 +215,10 @@ defecation.
 
 - **Scale hysteresis hides very small deposits.**  Load cells have a small
   amount of mechanical hysteresis -- a cat can enter, leave nothing, and
-  exit, yet the reading shifts by 10-15 g.  A minimum waste threshold is
-  applied to avoid false positives, which means genuinely tiny deposits
-  (e.g. a few grams of urine during a UTI bout) fall below the noise
-  floor and go undetected.  This is a hardware limitation, not a software
-  one.
+  exit, yet the reading shifts by 10-15 g.  Genuinely tiny deposits (e.g. a
+  few grams of urine during a UTI bout) fall below that noise floor, so small
+  "Waste Weight" values aren't meaningful.  Classification is unaffected, since
+  it relies on motion rather than deposited weight.  This is a hardware limitation, not a software one.
 
 
 ## Load Cell Selection
@@ -195,16 +227,17 @@ PoopSense only works as well as the underlying weight signal.  If the
 load cell plus ADC combination is too coarse, the classifier can't see
 the difference it's looking for.
 
-The decision gap is narrow.  In practice:
+The decision gap is narrow.  On the development build:
 
-- Urination lands around **1-3.5 g** standard deviation
-- Defecation lands around **4-10 g**
+- Urination lands around **1-2 g** standard deviation
+- Defecation lands around **4-9 g**
 - The cutoff sits at **4 g**
 
-That's roughly **0.5 g** of daylight between a noisy urination event
-and the defecation threshold.  If quantization eats into that margin,
-near-threshold events become coin flips -- as a rule of thumb, the
-scale needs **0.25 g/count or better** to stay comfortably clear.
+That leaves plenty of room on the urination side, but the lowest 5% of
+defecations sit within roughly **0.5 g** of the threshold.  If quantization
+eats into that margin, near-threshold events become coin flips -- as a rule
+of thumb, the scale needs **0.25 g/count or better** to stay comfortably
+clear.
 
 Which cell ratings and excitation voltages actually deliver that -- and
 how to size the cells for the cat in the first place -- is covered in
@@ -214,7 +247,7 @@ the [load cell sizing guide](LOAD_CELLS.md), resolution table included.
 
 **Adaptive threshold calibration.**  The fixed 4 g threshold is a
 convenient starting point, but it's really a midpoint between two
-clusters -- low-variance (urination) and high-variance (defecation) --
+clusters -- low-motion (urination) and high-motion (defecation) --
 that are specific to each cat and setup.  With a short bootstrapping
 period (i.e. a few manually-tagged events of each type), it should be possible
 to derive per-cat cluster centers and compute the optimal separator
@@ -247,7 +280,8 @@ firmly in sensor-fusion territory.
 it doesn't act on what it finds.  The interesting part (trending
 elimination patterns over time, flagging deviations from a cat's
 baseline, alerting when something looks off) lives outside this repo,
-in a separate application built to aggregate and surface that data.
+in [a separate application](https://github.com/cristianchelu/cat-health) built
+to aggregate and surface that data.
 
 In principle, this could happen on-device: an ESP32 has enough headroom
 to maintain rolling baselines and fire alerts over MQTT or ESPNow,
