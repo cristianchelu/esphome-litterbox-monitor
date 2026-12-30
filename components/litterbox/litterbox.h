@@ -288,6 +288,7 @@ class Litterbox : public Component {
   void restore_totals_();
   void judge_totals_();
   void load_last_visit_();
+  void missed_visit_();
   void date_last_visit_();
   void configure_box_();
   void stamp_deep_clean_();

@@ -282,6 +282,20 @@ static void test_crash_after_it_was_weighed() {
   NEAR(b.box.cat_in_since(ended + 30), true, 0);
 }
 
+static void in_and_then_another_start(bool crash) {
+  const time_t ended = one_visit_then(nothing);
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 60 + CAT_G, 20, 15);
+    if (!crash) b.shut_down();
+  }
+  Box b(crash ? ESP_RST_PANIC : ESP_RST_SW);
+  b.at(LEVEL_G + 65, 30);
+  NEAR(b.box.cat_in_since(ended + 30), true, 0);
+}
+static void test_in_and_restarted_again() { in_and_then_another_start(false); }
+static void test_in_and_crashed() { in_and_then_another_start(true); }
+
 // ---- What is a visit ----
 
 static void test_a_top_up_is_no_visit() {
@@ -389,6 +403,7 @@ static void test_no_flash_writes_at_rest() {
 
 int main() {
   const Test tests[] = {
+      T(in_and_restarted_again), T(in_and_crashed),
       T(heavier_is_news_once), T(lighter_is_news_once), T(heavier_then_lighter_is_news_once), T(a_visit_after_it_started_lighter), T(crash_after_it_was_weighed),
       T(none_yet), T(when_it_ended), T(a_scoop_is_no_visit), T(when_a_still_cat_left), T(kept_after_an_update),
       T(kept_after_deep_sleep), T(power_cut_same_weight), T(power_cut_other_weight),

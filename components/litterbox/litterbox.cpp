@@ -254,7 +254,11 @@ void Litterbox::on_level_(float kg) {
 
   this->occupied_ = this->tared_kg_ >= (this->occupied_ ? 0.6f : 0.9f);
   this->occupancy_->publish_state(this->occupied_);
-  if (this->occupied_ && !this->weighed_) this->in_at_start_ = true;
+  if (this->occupied_ && !this->weighed_ && !this->in_at_start_) {
+    this->in_at_start_ = true;
+    this->missed_visit_();
+    this->write_();  // another start before it is weighed has to know too
+  }
   bool known_cat = false;
   for (float cat : this->cat_weights_.value)
     known_cat |= cat != 0.0f && fabsf(this->tared_kg_ - cat) / cat < match_tolerance();
@@ -594,11 +598,7 @@ void Litterbox::judge_totals_() {
     this->restore_totals_();
   }
   if (known && !same && !this->active_.on()) this->found_.value = above_kg;
-  if (!same || this->in_at_start_) {
-    this->last_visit_.value.missed_to = UNDATED;
-    this->missed_ms_ = millis();
-    this->date_last_visit_();
-  }
+  if (!same || this->in_at_start_) this->missed_visit_();
   this->publish_minutely_();
   this->write_();
 }
@@ -606,6 +606,13 @@ void Litterbox::judge_totals_() {
 void Litterbox::load_last_visit_() {
   // Nothing kept: a new box, or a build that didn't keep it.
   if (!this->last_visit_.load()) this->last_visit_.value.missed_to = UNDATED;
+  this->date_last_visit_();
+}
+
+/** A cat may have been in until now, unseen. */
+void Litterbox::missed_visit_() {
+  this->last_visit_.value.missed_to = UNDATED;
+  this->missed_ms_ = millis();
   this->date_last_visit_();
 }
 
