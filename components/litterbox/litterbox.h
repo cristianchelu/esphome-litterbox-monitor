@@ -124,7 +124,7 @@ class Litterbox : public Component {
   void setup() override;
   void loop() override;
   void dump_config() override;
-  void on_shutdown() override { this->save_(); }
+  void on_shutdown() override;
   // With the sensors: the scale is read while Wi-Fi is still connecting.
   float get_setup_priority() const override { return setup_priority::DATA; }
 
@@ -356,6 +356,8 @@ class Litterbox : public Component {
   Kept<int> wobble_clean_run_{0x64c8fcb5};
   Kept<time_t> litter_changed_{0x88367f4d};
   Kept<float> tare_{0x4689a7c0};            // kg, set at the end of an event
+  // kg above the tare that a start already found. The next event counts it as waste.
+  Kept<float> found_{0x0ca75005};
   Kept<float> auto_tare_{0x69e7936a};       // kg, follows the idle scale
   Kept<time_t> calibrated_at_{0x57e0ee1e};
   Kept<float> calibration_tare_{0xacd3505d};              // counts
