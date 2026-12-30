@@ -47,10 +47,11 @@ counts start over at midnight in the configured timezone.
 | **Base Stability** | | *Experimental.* Reports a problem when recent visits wobbled in a way a cat can't cause, such as with debris under the board. Visits are still recorded as usual. See [Base stability](BOX_TRACKING.md#base-stability). |
 | **Calibration Last Performed** | | When the scale was last calibrated. |
 
-Visits since clean, Waste Weight and Litter Remaining survive an update or a
-crash. After a power cut they come back only if the box still weighs the same,
-to within `min_clean_event_weight` (20 g). Otherwise something may have happened
-unseen, and they stay unknown until it is cleaned or you press **Reset Clean**.
+Visits since clean, Waste Weight and Litter Remaining survive an update, a crash
+or sleep, unless the box is then more than `min_clean_event_weight` (20 g)
+lighter: it may have been scooped unseen. After a power cut they come back only
+if it still weighs the same, to within that much. Otherwise they stay unknown
+until it is cleaned or you press **Reset Clean**.
 
 ## Settings
 
@@ -174,8 +175,14 @@ Before you pass on a scoop that is reported late, wait until the clock is set
 and `in_use()` is false, then ask `cat_in_since()`. If it says yes,
 `reset_clean()` would lose that visit's waste.
 
-`is_busy()` and `in_use()` have no time limit. With the broker away `is_busy()` stays true, and so
-does a calibration left after its first step, so set a limit of your own.
+`is_busy()` and `in_use()` have no time limit, so set one of your own. `is_busy()` stays true while
+the broker is away. Both stay true after a calibration left at its first step,
+and can with something heavy left in the box that the scale never reads quite
+still.
+
+Both turn false a few seconds after the box is taken off the board, such as to
+wash it. If it then sleeps through the box coming back, that isn't recorded as a
+deep clean: waste and visits turn unknown, until **Reset Clean**.
 
 ## Visit records over MQTT
 

@@ -7,6 +7,7 @@
 // it and use the "For whoever is listening" and "What can be asked of it"
 // parts below. The analysis itself is in state_analyzer.h.
 #include <array>
+#include <cmath>
 #include <vector>
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
@@ -113,7 +114,10 @@ struct CatSensors {
 struct Calibration {
   float zero_counts, counts_per_kg;
   time_t at;  // 0 = never, or without a clock
-  bool valid() const { return this->counts_per_kg != 1.0f; }
+  bool valid() const {
+    return std::isfinite(this->zero_counts) && std::isfinite(this->counts_per_kg) && this->counts_per_kg != 0.0f &&
+           this->counts_per_kg != 1.0f;
+  }
 };
 
 class Litterbox : public Component {
@@ -153,7 +157,9 @@ class Litterbox : public Component {
   bool is_busy() const { return this->in_use() || this->unsent_visits() > 0; }
   /**
    * The same without the unsent visits, which are safe in flash. No time limit
-   * here either: a calibration left after its first step keeps it true.
+   * here either: a calibration left after its first step keeps it true, and so
+   * does something heavy left in the box that the scale never reads quite still.
+   * False while the box is off the board, once that is quiet.
    */
   bool in_use() const;
 
@@ -305,6 +311,7 @@ class Litterbox : public Component {
   void publish_cats_();
   void publish_minutely_();
   void save_();
+  void write_();
 
   sensor::Sensor *scale_{nullptr};
   time::RealTimeClock *clock_{nullptr};
@@ -333,7 +340,8 @@ class Litterbox : public Component {
   // is counted already; the next event only adds waste.
   bool continues_{false};
 
-  // Unknown after a power cut, until judge_totals_ has weighed the box.
+  bool weighed_{false};  // by judge_totals_, since this start
+  // Unknown after a power cut, until then.
   float waste_g_{NAN}, visits_{NAN}, litter_kg_{NAN};
 
   // The cats as asked for; the ones in use follow between visits.

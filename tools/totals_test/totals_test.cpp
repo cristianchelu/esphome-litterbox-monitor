@@ -61,6 +61,142 @@ static void test_a_visit_just_before_sleep_is_kept() {
   has_totals(b, 130, 3);
 }
 
+static void test_kept_after_any_crash() {
+  for (auto why : {ESP_RST_INT_WDT, ESP_RST_WDT, ESP_RST_CPU_LOCKUP}) kept_after(why);
+}
+static void test_kept_after_a_restart_with_the_cat_in() {
+  a_day_in_use();
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + CAT_G, 20, 15);
+  b.at(LEVEL_G + 130, 30);
+  has_totals(b, 90, 2);  // nobody counted that visit
+  b.visit(LEVEL_G + 130, 30);
+  has_totals(b, 160, 3);  // but its waste is there
+}
+
+// ---- A crash just after something happened ----
+
+static void test_crash_after_a_visit() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 30);
+    b.visit(LEVEL_G + 90, 40);
+  }
+  Box b(ESP_RST_PANIC);
+  has_totals(b, 130, 3);
+  b.at(LEVEL_G + 130, 30);
+  has_totals(b, 130, 3);
+}
+static void test_crash_after_a_scoop() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 30);
+    b.scoop(LEVEL_G + 90, LEVEL_G);
+    has_totals(b, 0, 0);
+  }
+  Box b(ESP_RST_PANIC);
+  has_totals(b, 0, 0);
+  b.at(LEVEL_G, 30);
+  b.visit(LEVEL_G, 50);
+  has_totals(b, 50, 1);
+}
+static void test_crash_after_reset_clean() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 30);
+    b.box.reset_clean();
+  }
+  Box b(ESP_RST_PANIC);
+  has_totals(b, 0, 0);
+  b.at(LEVEL_G + 90, 30);
+  has_totals(b, 0, 0);
+}
+
+// ---- Something going on as it starts, which opens no event ----
+
+static void test_scooped_while_it_restarted() {
+  a_day_in_use();
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G, 30);
+  unknown(b);
+  UNKNOWN(b.level.state);
+}
+static void test_scooping_woke_it() {
+  a_day_in_use();
+  Box b(ESP_RST_DEEPSLEEP);
+  b.scoop(LEVEL_G + 90, LEVEL_G);
+  unknown(b);
+}
+static void test_washed_box_put_back_woke_it() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 20);
+    b.at(800, 3, 300);
+    b.at(0, 60);
+    b.shut_down();
+  }
+  Box b(ESP_RST_DEEPSLEEP);
+  b.at(BOX_G, 60);
+  unknown(b);
+  b.at(3500, 3, 300);
+  b.at(LEVEL_G, 60);
+  unknown(b);
+}
+static void test_scooped_off_the_board_across_a_restart() {
+  a_day_in_use();
+  Box b(ESP_RST_SW);
+  b.at(0, 5);
+  b.at(300, 1, 200);  // a hand on the bare board
+  b.at(0, 30);
+  has_totals(b, 90, 2);  // not back yet
+  b.at(2500, 0.5, 300);
+  b.at(LEVEL_G + 90 - 15, 30);
+  has_totals(b, 90, 2);
+}
+
+/** Only the start is judged like that: from then on the box sees what happens. */
+static void test_lighter_later_on_is_no_reason_to_doubt() {
+  a_day_in_use();
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 90, 30);
+  for (int i = 0; i < 3; i++) b.at(LEVEL_G + 300, 1), b.at(LEVEL_G, 1);
+  b.at(LEVEL_G, 30);  // too short for a scoop
+  NEAR(b.waste.state, 90, 3);
+}
+
+// ---- Power gone in the middle of a write ----
+
+/** What comes back may be unknown, but never what was before. */
+static void test_power_gone_between_two_values() {
+  a_day_in_use();
+  const auto before = fake_flash.flash;
+  int known = 0;
+  for (int n = 0; n < 16; n++) {
+    fake_flash.flash = before;
+    fake_flash.lose_ram();
+    {
+      Box b(ESP_RST_SW);
+      b.at(LEVEL_G + 90, 65);  // all in one minute, between two syncs
+      b.at(LEVEL_G + 390, 0.5);
+      b.at(LEVEL_G + 93, 9);  // moves the tare, so that is saved first
+      fake_flash.power_for = n;
+      b.at(LEVEL_G + CAT_G, 20, 15);
+      b.at(LEVEL_G + 133, 30);
+    }
+    power_cut();
+    Box b(ESP_RST_POWERON);
+    b.at(LEVEL_G + 133, 30);
+    if (std::isnan(b.waste.state)) continue;
+    has_totals(b, 130, 3);
+    known++;
+  }
+  NEAR(known > 0, true, 0);
+}
+
 // ---- After a power cut ----
 
 /** The box after a power cut, now at `g`. */
@@ -82,9 +218,20 @@ static void test_power_cut_a_little_lighter() {
   a_day_in_use();
   has_totals(*back_at(LEVEL_G + 90 - 15), 90, 2);
 }
+/** Drying litter and temperature move the zero without an event. */
+static void test_power_cut_after_a_slow_drift() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 30);
+    for (int i = 1; i <= 15; i++) b.at(LEVEL_G + 90 - 3 * i, 5);
+    b.shut_down();
+  }
+  has_totals(*back_at(LEVEL_G + 45), 90, 2);
+}
 static void test_brownout_is_a_power_cut() {
   a_day_in_use();
-  unknown(*back_at(LEVEL_G - 100, ESP_RST_BROWNOUT));
+  for (auto why : {ESP_RST_BROWNOUT, ESP_RST_EXT, ESP_RST_UNKNOWN}) unknown(*back_at(LEVEL_G - 100, why));
 }
 static void test_power_cut_lighter() {
   a_day_in_use();
@@ -171,6 +318,20 @@ static void test_scale_answers_late() {
   b.at(LEVEL_G + 90, 30);
   has_totals(b, 90, 2);
 }
+static void test_reset_clean_without_a_reading() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.silent(10);
+    b.box.reset_clean();
+    has_totals(b, 90, 2);
+    b.shut_down();
+  }
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 90, 30);
+  b.visit(LEVEL_G + 90, 40);
+  has_totals(b, 130, 3);
+}
 static void test_box_away_then_back() {
   a_day_in_use();
   power_cut();
@@ -235,7 +396,11 @@ static void test_no_flash_writes_at_rest() {
 int main() {
   const Test tests[] = {
       T(kept_after_an_update), T(kept_after_a_crash), T(kept_after_a_hang), T(kept_after_deep_sleep),
-      T(visits_add_up_after_a_restart), T(a_visit_just_before_sleep_is_kept), T(power_cut_same_weight),
+      T(kept_after_any_crash), T(kept_after_a_restart_with_the_cat_in), T(crash_after_a_visit),
+      T(crash_after_a_scoop), T(crash_after_reset_clean), T(scooped_while_it_restarted), T(scooping_woke_it),
+      T(washed_box_put_back_woke_it), T(scooped_off_the_board_across_a_restart), T(lighter_later_on_is_no_reason_to_doubt),
+      T(power_cut_after_a_slow_drift), T(power_gone_between_two_values),
+      T(reset_clean_without_a_reading), T(visits_add_up_after_a_restart), T(a_visit_just_before_sleep_is_kept), T(power_cut_same_weight),
       T(power_cut_a_little_lighter), T(brownout_is_a_power_cut), T(power_cut_lighter), T(power_cut_heavier),
       T(power_cut_with_the_cat_in), T(unknown_stays_unknown), T(known_again_after_a_clean),
       T(restart_before_it_looked), T(crash_before_it_looked), T(two_power_cuts_same_weight),
