@@ -795,6 +795,11 @@ void Litterbox::calibration_step_() {
     return;
   }
   const float counts = this->scale_->state;
+  if (!std::isfinite(counts) || (step == Step::WEIGHT && counts == this->calibration_tare_new_)) {
+    ESP_LOGE(TAG, "Calibration: %s. Try again.", std::isfinite(counts) ? "the weight made no difference" : "no reading");
+    if (step == Step::WEIGHT) this->calibration_tare_new_ = 0;
+    return;
+  }
   if (step == Step::TARE) {
     this->calibration_tare_new_ = counts;
     ESP_LOGI(TAG, "Calibration: now put the known weight on");

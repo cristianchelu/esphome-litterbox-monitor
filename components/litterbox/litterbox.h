@@ -7,6 +7,7 @@
 // it and use the "For whoever is listening" and "What can be asked of it"
 // parts below. The analysis itself is in state_analyzer.h.
 #include <array>
+#include <cmath>
 #include <vector>
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
@@ -112,7 +113,10 @@ struct CatSensors {
 struct Calibration {
   float zero_counts, counts_per_kg;
   time_t at;  // 0 = never, or without a clock
-  bool valid() const { return this->counts_per_kg != 1.0f; }
+  bool valid() const {
+    return std::isfinite(this->zero_counts) && std::isfinite(this->counts_per_kg) && this->counts_per_kg != 0.0f &&
+           this->counts_per_kg != 1.0f;
+  }
 };
 
 class Litterbox : public Component {

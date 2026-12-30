@@ -164,6 +164,32 @@ static void test_calibration_can_be_read() {
   NEAR(b.box.calibration().zero_counts, 5, 0.001);
   NEAR(b.box.calibration().counts_per_kg, 2, 0.001);
 }
+static void test_a_silent_scale_calibrates_nothing() {
+  Box b(ESP_RST_POWERON);
+  b.silent(5);
+  b.box.calibrate_tare();
+  IS(b.box.calibration_tared(), false);
+  b.box.calibrate_weight(1.0f);
+  IS(b.box.calibration().valid(), false);
+  NEAR(b.box.calibration().counts_per_kg, 1, 0);
+}
+/** The known weight wasn't put on. */
+static void test_the_same_reading_twice_calibrates_nothing() {
+  Box b(ESP_RST_POWERON);
+  settle(b, 5000);
+  b.box.calibrate_tare();
+  b.at(5000, 5);
+  b.box.calibrate_weight(1.0f);
+  IS(b.box.calibration().valid(), false);
+  NEAR(b.box.calibration().counts_per_kg, 1, 0);
+  IS(b.box.in_use(), false);
+}
+/** An older build could keep one like that. */
+static void test_a_kept_calibration_that_is_no_number_is_not_valid() {
+  for (float bad : {NAN, INFINITY, 0.0f}) IS((Calibration{5, bad, 0}).valid(), false);
+  IS((Calibration{NAN, 2, 0}).valid(), false);
+  IS((Calibration{5, 2, 0}).valid(), true);
+}
 
 int main() {
   const Test tests[] = {
@@ -171,6 +197,8 @@ int main() {
       T(busy_for_a_whole_visit), T(busy_under_a_cat_that_lies_still), T(busy_when_it_starts_with_a_cat_in),
       T(busy_while_calibrating), T(busy_until_a_new_cat_is_in), T(busy_until_the_visit_is_sent),
       T(visit_unsent_before_a_restart_keeps_it_busy), T(no_calibration_yet), T(calibration_can_be_read),
+      T(a_silent_scale_calibrates_nothing), T(the_same_reading_twice_calibrates_nothing),
+      T(a_kept_calibration_that_is_no_number_is_not_valid),
   };
   return run_tests(tests);
 }
