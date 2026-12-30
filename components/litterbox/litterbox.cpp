@@ -339,6 +339,15 @@ void Litterbox::end_event_() {
     this->score_box_(box, (box.level_g - zero_g) / 1000.0f, zero_g);
     const bool cat_inside = box.kind == BoxEventKind::NONE && this->score_waste_(long_enough, continued, end_kg);
 
+    // Not any event that isn't maintenance: a scoop too short to be seen as one
+    // is what a late scoop is reported for. Without a verdict it may have been a cat.
+    if (box.kind == BoxEventKind::NONE && long_enough &&
+        (cat_event || visit == nullptr || end_kg > 0.005f)) {
+      this->last_visit_.value.at = UNDATED;
+      this->visit_ms_ = millis();
+      this->date_last_visit_();
+    }
+
     // The bare board is the reference the calibration was taken on. Whatever it
     // reads now is drift; fold it into the calibration so absolute readings
     // stay honest across seasons.
@@ -481,9 +490,6 @@ bool Litterbox::score_waste_(bool long_enough, bool continued, float end_kg) {
   }
   if (end_kg > 0.0f) this->set_waste_(this->waste_g_ + end_kg * 1000.0f);
   if (!continued) this->set_visits_(this->visits_ + 1);
-  this->last_visit_.value.at = UNDATED;
-  this->visit_ms_ = millis();
-  this->date_last_visit_();
   return false;
 }
 

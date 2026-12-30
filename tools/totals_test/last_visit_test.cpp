@@ -228,6 +228,91 @@ static void test_weighed_before_the_clock_is_set() {
   NEAR(b.box.cat_in_since(start + 30), false, 0);
 }
 
+// ---- What is a visit ----
+
+static void test_a_top_up_is_no_visit() {
+  Box b(ESP_RST_POWERON);
+  const time_t ended = one_visit(b);
+  b.at(LEVEL_G + 600, 5, 100);
+  b.at(LEVEL_G + 1060, 90);
+  NEAR(b.other[0].state, 1000, 20);
+  NEAR(b.box.last_visit(), ended, 2);
+}
+static void test_a_touch_is_no_visit() {
+  Box b(ESP_RST_POWERON);
+  const time_t ended = one_visit(b);
+  b.at(LEVEL_G + 90, 30);  // under 10 s, though it left something
+  NEAR(b.box.last_visit(), ended, 2);
+}
+/** The cat was scored when the timeout ran out; this is only it leaving. */
+static void test_a_still_cat_that_left_nothing() {
+  Box b(ESP_RST_POWERON);
+  one_visit(b);
+  b.at(LEVEL_G + 60 + CAT_G, 5, 15);
+  b.at(LEVEL_G + 60 + CAT_G, 150, 3);
+  b.at(LEVEL_G + 60, 60);
+  NEAR(b.box.last_visit(), now() - 52, 2);
+}
+/** Longer than the box can look back on without a journal. */
+static void test_a_visit_without_a_verdict() {
+  Box b(ESP_RST_POWERON);
+  one_visit(b);
+  for (int i = 0; i < SA_RING / 20 + 30; i++)  // too restless for the timeout
+    b.at(LEVEL_G + 60 + CAT_G, 1), b.at(LEVEL_G + 100 + CAT_G, 1);
+  b.at(LEVEL_G + 60, 30);
+  NEAR(b.box.last_visit(), now() - 22, 2);
+}
+
+/** Too short to be seen as a scoop, so waste and visits are off. It is what a late scoop is reported for. */
+static void test_a_short_scoop_is_no_visit() {
+  Box b(ESP_RST_POWERON);
+  const time_t ended = one_visit(b);
+  for (int i = 0; i < 8; i++) b.at(LEVEL_G + 260, 1), b.at(LEVEL_G - 50, 1);
+  b.at(LEVEL_G, 30);
+  NEAR(b.waste.state, 60, 3);  // it did go unseen
+  NEAR(b.box.last_visit(), ended, 2);
+}
+static void test_a_bump_is_no_visit() {
+  Box b(ESP_RST_POWERON);
+  const time_t ended = one_visit(b);
+  for (int i = 0; i < 3; i++) b.at(LEVEL_G + 360, 0.5), b.at(LEVEL_G + 60, 0.5);
+  b.at(LEVEL_G + 60, 30);
+  NEAR(b.box.last_visit(), ended, 2);
+}
+static void test_taking_the_box_off_is_no_visit() {
+  Box b(ESP_RST_POWERON);
+  const time_t ended = one_visit(b);
+  b.at(800, 3, 300);
+  b.at(0, 60);
+  NEAR(b.box.last_visit(), ended, 2);
+}
+/** Its weight isn't known, so only what it left tells. */
+static void test_an_unknown_cat_that_left_something() {
+  Box b(ESP_RST_POWERON);
+  one_visit(b);
+  b.at(LEVEL_G + 2000, 40, 15);
+  b.at(LEVEL_G + 100, 30);
+  NEAR(b.box.last_visit(), now() - 22, 2);
+}
+static void test_a_cat_that_left_nothing() {
+  Box b(ESP_RST_POWERON);
+  one_visit(b);
+  b.visit(LEVEL_G + 60, 0);
+  NEAR(b.box.last_visit(), now() - 12, 2);
+}
+/** Through two timeouts: the box takes it for litter by then. */
+static void test_a_cat_that_sleeps_in_it() {
+  Box b(ESP_RST_POWERON);
+  one_visit(b);
+  const time_t came = now();
+  b.at(LEVEL_G + 60 + CAT_G, 20, 15);
+  for (int i = 0; i < 2; i++) b.at(LEVEL_G + 60 + CAT_G + 40, 1), b.at(LEVEL_G + 60 + CAT_G, 140, 3);
+  NEAR(b.box.in_use(), false, 0);
+  NEAR(b.box.cat_in_since(came), true, 0);
+  b.at(LEVEL_G + 100, 60);
+  NEAR(b.box.cat_in_since(came), true, 0);
+}
+
 /** The first start with a build that keeps it. */
 static void test_visits_of_an_older_build() {
   const time_t ended = one_visit_then([] { fake_flash.written.erase(KEY); });
@@ -256,6 +341,10 @@ int main() {
       T(undated_visit_counts_as_since), T(undated_power_cut_counts_as_since), T(visits_of_an_older_build),
       T(no_flash_writes_at_rest), T(not_sure_until_it_is_weighed), T(in_during_an_update), T(the_cat_woke_it),
       T(the_cat_woke_it_and_left_little), T(came_and_went_during_an_update), T(in_when_the_power_came_back),
-      T(crash_after_a_visit), T(power_cut_before_the_first_clean), T(weighed_before_the_clock_is_set), };
+      T(crash_after_a_visit), T(power_cut_before_the_first_clean), T(weighed_before_the_clock_is_set), T(a_top_up_is_no_visit), T(a_touch_is_no_visit),
+      T(a_still_cat_that_left_nothing), T(a_visit_without_a_verdict), T(a_short_scoop_is_no_visit),
+      T(a_bump_is_no_visit), T(taking_the_box_off_is_no_visit), T(an_unknown_cat_that_left_something),
+      T(a_cat_that_left_nothing), T(a_cat_that_sleeps_in_it),
+  };
   return run_tests(tests);
 }

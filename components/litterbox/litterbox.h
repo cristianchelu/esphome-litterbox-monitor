@@ -163,7 +163,10 @@ class Litterbox : public Component {
    */
   bool in_use() const;
 
-  /** When the last visit ended; 0 = none yet, or before the clock was set. */
+  /**
+   * When the last visit ended, by a cat it knew or one that left something; 0 =
+   * none yet, or before the clock was set.
+   */
   time_t last_visit() const { return this->last_visit_.value.at == UNDATED ? 0 : this->last_visit_.value.at; }
   /**
    * Whether a cat has been in since `at`, or may have been: one can come and go
