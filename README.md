@@ -132,7 +132,7 @@ Other pins work too, as long as you change them in
 
 ## Firmware
 
-You need ESPHome 2026.6 or newer.
+You need ESPHome 2026.11 or newer.
 
 1. Clone this repo. [`litterbox-monitor.yaml`](litterbox-monitor.yaml) is the
    file you flash. It takes the litterbox itself from [`components/`](components)

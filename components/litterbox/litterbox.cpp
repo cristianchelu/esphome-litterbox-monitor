@@ -137,8 +137,9 @@ void Litterbox::dump_config() {
   ESP_LOGCONFIG(TAG, "Litter box: calibration %.2f counts/kg, zero at %.0f counts",
                 this->calibration_coefficient_.value, this->calibration_tare_.value);
   for (size_t i = 0; i < MAX_CATS; i++)
-    if (*this->cat_name(i))
+    if (*this->cat_name(i)) {
       ESP_LOGCONFIG(TAG, "  Cat %u: %s, %.2f kg", (unsigned) i + 1, this->cat_name(i), this->cat_weight(i));
+    }
 }
 
 void Litterbox::save_() {
@@ -523,9 +524,10 @@ bool Litterbox::add_cat(const std::string &name, float kg) {
   if (!is_cat_weight(kg)) return this->refuse_cat_(BAD_WEIGHT);
   if (this->find_cat_(cat) >= 0) return this->refuse_cat_("There is a cat with that name already");
   // A cat called Raw would have the scale's Raw Weight.
+  char buf[ENTITY_NAME_BUF_SIZE];
   for (sensor::Sensor *other : App.get_sensors())
     for (const CatSensor *own : this->cat_sensors_[0].all())
-      if (str_equals_case_insensitive(other->get_name().str(), cat + " " + own->what()) &&
+      if (str_equals_case_insensitive(other->get_name_to(buf).str(), cat + " " + own->what()) &&
           !this->is_cat_sensor_(other))
         return this->refuse_cat_("One of the box's own sensors goes by that name");
   const int place = this->find_cat_("");
@@ -625,15 +627,8 @@ void Litterbox::load_cats_() {
 }
 
 void Litterbox::name_cat_sensors_() {
-  for (size_t i = 0; i < MAX_CATS; i++) {
-    for (CatSensor *own : this->cat_sensors_[i].all()) {
-      own->belong_to(this->cat_names_.value[i].data());
-      const auto taken = [own](const sensor::Sensor *other) {
-        return other != own && other->get_object_id_hash() == own->get_object_id_hash();
-      };
-      while (std::any_of(App.get_sensors().begin(), App.get_sensors().end(), taken)) own->next_key();
-    }
-  }
+  for (size_t i = 0; i < MAX_CATS; i++)
+    for (CatSensor *own : this->cat_sensors_[i].all()) own->belong_to(this->cat_names_.value[i].data());
 }
 
 bool Litterbox::is_cat_sensor_(const sensor::Sensor *sensor) const {

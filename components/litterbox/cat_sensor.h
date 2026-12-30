@@ -5,6 +5,8 @@
 #include <string>
 
 #include "esphome/components/sensor/sensor.h"
+#include "esphome/core/helpers.h"
+#include "esphome/core/version.h"
 
 namespace esphome::litterbox {
 
@@ -23,15 +25,15 @@ class CatSensor : public sensor::Sensor {
     this->flags_.internal = *cat == '\0';
     if (this->flags_.internal) return;
     this->own_name_ = std::string(cat) + " " + this->what_;
-    this->name_ = StringRef(this->own_name_);
-    this->calc_object_id_();
+    this->name_ = ProgmemStringRef(StringRef(this->own_name_));
+    // The key clients tell sensors apart by.
+    const uint32_t key = fnv1_hash(this->own_name_);
+#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 12, 0)
+    this->entity_key_ = key;
+#else
+    this->object_id_hash_ = key;
+#endif
   }
-
-  /**
-   * The key clients tell sensors apart by comes from the name with every
-   * letter outside a-z flattened, so Țuțu's and Șușu's are the same.
-   */
-  void next_key() { this->object_id_hash_++; }
 
  protected:
   const char *what_;

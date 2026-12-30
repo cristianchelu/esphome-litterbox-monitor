@@ -21,7 +21,7 @@ esphome:
   name: litterbox
   friendly_name: Litterbox
   comment: Smart Litterbox
-  min_version: 2026.6.0
+  min_version: 2026.11.0
   project:
     name: "CristianChelu.LitterboxMonitor"
     version: "esp32.hx711"
