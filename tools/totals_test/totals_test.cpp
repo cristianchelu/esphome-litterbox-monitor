@@ -344,32 +344,37 @@ static void test_a_still_cat_in_after_a_power_cut() {
 
 // ---- Power gone in the middle of a write ----
 
-/** What comes back may be unknown, but never what was before. */
-static void test_power_gone_between_two_values() {
+/** What comes back may be unknown, but never what was before. `drift_g` is saved ahead of the visit. */
+static void power_gone_between_two_values(float drift_g) {
   a_day_in_use();
   const auto before = fake_flash.flash;
   int known = 0;
   for (int n = 0; n < 16; n++) {
+    float end;
     fake_flash.flash = before;
     fake_flash.lose_ram();
     {
       Box b(ESP_RST_SW);
-      b.at(LEVEL_G + 90, 65);  // all in one minute, between two syncs
-      b.at(LEVEL_G + 390, 0.5);
-      b.at(LEVEL_G + 93, 9);  // moves the tare, so that is saved first
+      b.at(LEVEL_G + 90, 65);  // so that ESPHome's own write stays out of the visit
+      float g = LEVEL_G + 90;
+      for (; g > LEVEL_G + 90 - drift_g; g -= 3) b.at(g, 5);
+      fake_flash.sync();
+      b.at(g, 5);  // saved, not written yet
       fake_flash.power_for = n;
       b.at(LEVEL_G + CAT_G, 20, 15);
-      b.at(LEVEL_G + 133, 30);
+      b.at(end = g + 40, 30);
     }
     power_cut();
     Box b(ESP_RST_POWERON);
-    b.at(LEVEL_G + 133, 30);
+    b.at(end, 30);
     if (std::isnan(b.waste.state)) continue;
     has_totals(b, 130, 3);
     known++;
   }
   NEAR(known > 0, true, 0);
 }
+static void test_power_gone_between_two_values() { power_gone_between_two_values(0); }
+static void test_power_gone_between_two_values_after_a_drift() { power_gone_between_two_values(36); }
 
 // ---- After a power cut ----
 
@@ -637,7 +642,7 @@ int main(int argc, char **argv) {
       T(kept_after_any_crash), T(kept_after_a_restart_with_the_cat_in), T(crash_after_a_visit),
       T(crash_after_a_scoop), T(crash_after_reset_clean), T(scooped_while_it_restarted), T(scooping_woke_it),
       T(washed_box_put_back_woke_it), T(scooped_off_the_board_across_a_restart), T(lighter_later_on_is_no_reason_to_doubt),
-      T(power_cut_after_a_slow_drift), T(power_gone_between_two_values),
+      T(power_cut_after_a_slow_drift), T(power_gone_between_two_values), T(power_gone_between_two_values_after_a_drift),
       T(reset_clean_without_a_reading), T(visits_add_up_after_a_restart), T(a_visit_just_before_sleep_is_kept), T(power_cut_same_weight),
       T(power_cut_a_little_lighter), T(brownout_is_a_power_cut), T(power_cut_lighter), T(power_cut_heavier),
       T(power_cut_with_the_cat_in), T(unknown_stays_unknown), T(known_again_after_a_clean),

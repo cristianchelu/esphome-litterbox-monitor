@@ -168,6 +168,7 @@ void Litterbox::on_shutdown() {
 
 /** Into flash now: a crash loses what waits there for ESPHome's next write, up to a minute. */
 void Litterbox::write_() {
+  global_preferences->sync();  // what was waiting would go first, see save_
   this->save_();
   global_preferences->sync();
 }

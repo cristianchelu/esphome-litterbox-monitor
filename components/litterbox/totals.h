@@ -12,8 +12,7 @@ namespace esphome::litterbox {
 struct Totals {
   float waste_g{NAN}, visits{NAN}, litter_kg{NAN};
   // The power was cut, or the box was off as it shut down, and it hasn't been
-  // weighed since. In flash, so that
-  // another restart in between doesn't skip that.
+  // weighed since. In flash, so that another restart in between doesn't skip that.
   int in_doubt{0};
 };
 
