@@ -158,6 +158,14 @@ void Litterbox::save_() {
   this->calibration_coefficient_.save();
 }
 
+/** With the box off the board, what comes back may be another filling: as after a power cut. */
+void Litterbox::on_shutdown() {
+  this->save_();
+  if (!get_box_monitor().absent()) return;
+  this->totals_.value.in_doubt = 1;
+  this->totals_.save();
+}
+
 /** Into flash now: a crash loses what waits there for ESPHome's next write, up to a minute. */
 void Litterbox::write_() {
   this->save_();

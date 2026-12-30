@@ -295,6 +295,22 @@ static void test_scooped_off_the_board_across_a_restart() {
   has_totals(b, 90, 2);
 }
 
+static void put_back_after_sleep(float g, float waste) {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 20);
+    b.at(800, 3, 300);
+    b.at(0, 60);
+    b.shut_down();
+  }
+  Box b(ESP_RST_DEEPSLEEP);
+  b.at(g, 60);
+  if (std::isnan(waste)) return unknown(b);
+  has_totals(b, waste, 2 + 1);  // lifting it off counts as a visit
+}
+static void test_put_back_washed_and_fuller() { put_back_after_sleep(LEVEL_G + 200, NAN); }
+static void test_put_back_as_it_was() { put_back_after_sleep(LEVEL_G + 90, 90); }
 /** Only the start is judged like that: from then on the box sees what happens. */
 static void test_lighter_later_on_is_no_reason_to_doubt() {
   a_day_in_use();
@@ -614,6 +630,7 @@ static void test_no_flash_writes_at_rest() {
 int main(int argc, char **argv) {
   struct { const char *name; void (*run)(); } tests[] = {
 #define T(name) {#name, test_##name}
+      T(put_back_washed_and_fuller), T(put_back_as_it_was),
       T(heavier_before_a_power_cut), T(scooped_after_it_started_heavier), T(crash_with_a_still_cat_in), T(heavier_then_a_visit_then_a_restart), T(heavier_then_reset_clean_then_a_restart),
       T(a_visit_after_it_started_lighter), T(a_still_cat_in_after_a_power_cut),
       T(kept_after_an_update), T(kept_after_a_crash), T(kept_after_a_hang), T(kept_after_deep_sleep),

@@ -113,7 +113,7 @@ class Litterbox : public Component {
   void setup() override;
   void loop() override;
   void dump_config() override;
-  void on_shutdown() override { this->save_(); }
+  void on_shutdown() override;
   // With the sensors: the scale is read while Wi-Fi is still connecting.
   float get_setup_priority() const override { return setup_priority::DATA; }
 
