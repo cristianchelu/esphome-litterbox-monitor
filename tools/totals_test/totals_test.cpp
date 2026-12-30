@@ -421,6 +421,20 @@ static void test_scooped_after_it_started_heavier() {
   b.at(LEVEL_G + 95, 30);
   unknown(b);
 }
+/** Once the zero follows the scale again, what the start found is gone. */
+static void test_heavier_then_sinks_back_then_a_restart() {
+  a_day_in_use();
+  float g = LEVEL_G + 90 + 25;
+  {
+    Box b(ESP_RST_SW);
+    b.at(g, 30);
+    for (; g > LEVEL_G + 90 - 30; g -= 2) b.at(g, 60);
+    b.shut_down();
+  }
+  Box b(ESP_RST_SW);
+  b.at(g, 30);
+  has_totals(b, 90, 2);
+}
 static void test_crash_with_a_still_cat_in() {
   a_day_in_use();
   {
@@ -497,8 +511,15 @@ static void test_no_flash_writes_at_rest() {
   NEAR(fake_flash.written[1944399030U ^ 0x0ca75003] == before, true, 0);
 }
 
+<<<<<<< HEAD
 int main() {
   const Test tests[] = {
+=======
+int main(int argc, char **argv) {
+  struct { const char *name; void (*run)(); } tests[] = {
+#define T(name) {#name, test_##name}
+      T(heavier_then_sinks_back_then_a_restart),
+>>>>>>> feat/modularity-totals
       T(put_back_washed_and_fuller), T(put_back_as_it_was),
       T(heavier_before_a_power_cut), T(scooped_after_it_started_heavier), T(crash_with_a_still_cat_in), T(heavier_then_a_visit_then_a_restart), T(heavier_then_reset_clean_then_a_restart),
       T(a_visit_after_it_started_lighter), T(a_still_cat_in_after_a_power_cut),
