@@ -22,7 +22,7 @@ box, and can't be `hub`, which Pet Assistant keeps for itself.
 | `visit/last`          | out | yes                | The full record of the last visit          |
 | `result`              | out | yes                | What came of the last command              |
 | `settings/<key>/set`  | in  | yes                | A new value for one setting                |
-| `cats/<name>/set`     | in  | yes                | A cat's weight, or that it is gone         |
+| `cats/<name>/set`     | in  | yes                | A cat's weight or name, or that it is gone |
 | `actions/<key>/run`   | in  | depends            | Something to do once, such as add a cat    |
 
 Two rules hold everywhere:
@@ -165,13 +165,19 @@ The new value, as a bare number. The keys are the fields of `stats`:
 ```
 
 ```json cats/Luna/set
+{ "name": "Lunița" }
+```
+
+```json cats/Luna/set
 { "remove": true }
 ```
 
 A weight is 0 to 20 kg, and 0 clears it. A weight for a cat the box
 doesn't know is refused, so that an old message can't bring a cat back.
-Removing one forgets its weight and today's counts. Visit records already made
-keep its name.
+A new name follows the same rules as in `add_cat`, and the cat keeps its weight
+and today's counts. If the box has no cat by the old name but has one by the new,
+the rename counts as done. Removing a cat forgets its weight and counts. Visit
+records already made keep the name they have.
 
 ### `actions/<key>/run`
 

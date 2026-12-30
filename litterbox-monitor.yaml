@@ -30,7 +30,7 @@ litterbox:
   id: box
   scale: scale_counts
   # Optional. The box reads this once, the first time it starts, and keeps its
-  # own list from then on. Add and remove cats with the add_cat and remove_cat
+  # own list from then on. Change it with the add_cat, remove_cat and rename_cat
   # actions, no flashing needed.
   cats:
     - Cat 1

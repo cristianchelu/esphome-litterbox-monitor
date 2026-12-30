@@ -512,17 +512,21 @@ BlobConfig Litterbox::blob_config_() const {
 static bool is_cat_weight(float kg) { return kg >= 0.0f && kg <= 20.0f; }
 static constexpr const char *BAD_WEIGHT = "The weight must be 0-20 kg (0: not known)";
 
-bool Litterbox::add_cat(const std::string &name, float kg) {
+static std::string trimmed(const std::string &name) {
   const size_t first = name.find_first_not_of(' ');
-  if (first == std::string::npos) return this->refuse_cat_("A cat needs a name");
-  const std::string cat = name.substr(first, name.find_last_not_of(' ') - first + 1);
+  return first == std::string::npos ? "" : name.substr(first, name.find_last_not_of(' ') - first + 1);
+}
+
+/** Whether the cat in `place` can go by this name; -1 for one that has no place yet. */
+bool Litterbox::can_be_called_(const std::string &cat, int place) {
+  if (cat.empty()) return this->refuse_cat_("A cat needs a name");
   if (cat.size() >= CatName{}.size()) return this->refuse_cat_("The name is too long: 23 bytes at most");
   // It goes into the visit records and MQTT topics as it is.
   for (unsigned char c : cat)
     if (c < 0x20 || c == 0x7f || strchr("\"\\/+#", c) != nullptr)
       return this->refuse_cat_("The name can't have quotes, line breaks or any of \\ / + #");
-  if (!is_cat_weight(kg)) return this->refuse_cat_(BAD_WEIGHT);
-  if (this->find_cat_(cat) >= 0) return this->refuse_cat_("There is a cat with that name already");
+  const int same = this->find_cat_(cat);
+  if (same >= 0 && same != place) return this->refuse_cat_("There is a cat with that name already");
   // A cat called Raw would have the scale's Raw Weight.
   char buf[ENTITY_NAME_BUF_SIZE];
   for (sensor::Sensor *other : App.get_sensors())
@@ -530,6 +534,13 @@ bool Litterbox::add_cat(const std::string &name, float kg) {
       if (str_equals_case_insensitive(other->get_name_to(buf).str(), cat + " " + own->what()) &&
           !this->is_cat_sensor_(other))
         return this->refuse_cat_("One of the box's own sensors goes by that name");
+  return true;
+}
+
+bool Litterbox::add_cat(const std::string &name, float kg) {
+  const std::string cat = trimmed(name);
+  if (!this->can_be_called_(cat, -1)) return false;
+  if (!is_cat_weight(kg)) return this->refuse_cat_(BAD_WEIGHT);
   const int place = this->find_cat_("");
   if (place < 0) return this->refuse_cat_("The box knows 5 cats already; remove one first");
   this->change_cat_(place, cat, kg);
@@ -542,6 +553,18 @@ bool Litterbox::remove_cat(const std::string &name) {
   const int cat = name.empty() ? -1 : this->find_cat_(name);
   if (cat < 0) return this->refuse_cat_("There is no cat with that name");
   this->change_cat_(cat, "", 0);
+  return true;
+}
+
+bool Litterbox::rename_cat(const std::string &name, const std::string &new_name) {
+  const int cat = name.empty() ? -1 : this->find_cat_(name);
+  if (cat < 0) return this->refuse_cat_("There is no cat with that name");
+  const std::string wanted = trimmed(new_name);
+  if (!this->can_be_called_(wanted, cat)) return false;
+  // One that is still to be added is just added under the new name.
+  const bool renamed = !this->cat_changes_(cat);
+  this->change_cat_(cat, wanted, this->cat_weight(cat));
+  this->renamed_[cat] = renamed;
   return true;
 }
 
@@ -577,6 +600,7 @@ void Litterbox::change_cat_(size_t cat, const std::string &name, float kg) {
   this->wanted_names_[cat] = {};
   std::copy(name.begin(), name.end(), this->wanted_names_[cat].begin());
   this->wanted_weights_[cat] = kg;
+  this->renamed_[cat] = false;
   this->cats_wanted_ = true;
 }
 
@@ -586,13 +610,16 @@ void Litterbox::apply_cats_() {
   bool changed = false;
   for (size_t i = 0; i < MAX_CATS; i++) {
     // Removed and added again before it got here: still the same cat.
-    if (!this->cat_changes_(i)) continue;
+    if (this->wanted_names_[i] == this->cat_names_.value[i]) continue;
     ESP_LOGI(TAG, "Cat %u: '%s' is now '%s'", (unsigned) i + 1, this->cat_names_.value[i].data(), this->cat_name(i));
-    this->cat_weights_.value[i] = this->wanted_weights_[i];
-    this->daily_visits_.value[i] = this->daily_pees_.value[i] = this->daily_poops_.value[i] = 0;
+    if (this->cat_changes_(i)) {
+      this->cat_weights_.value[i] = this->wanted_weights_[i];
+      this->daily_visits_.value[i] = this->daily_pees_.value[i] = this->daily_poops_.value[i] = 0;
+    }
     this->cat_names_.value[i] = this->wanted_names_[i];
     changed = true;
   }
+  this->renamed_ = {};
   if (!changed) return;
   this->save_();
 #if defined(USE_API) || defined(USE_WEBSERVER)

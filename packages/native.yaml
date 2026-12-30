@@ -24,7 +24,7 @@ api:
                 cat["name"] = id(box).cat_name(i);
                 cat["weight"] = id(box).cat_weight(i);
               }
-    # The box restarts by itself after these two, once no cat is in it.
+    # The box restarts by itself after these three, once no cat is in it.
     - action: add_cat
       variables:
         name: string
@@ -39,6 +39,13 @@ api:
         name: string
       then:
         - lambda: 'id(box).remove_cat(name);'
+        - api.respond: *answer
+    - action: rename_cat
+      variables:
+        name: string
+        new_name: string
+      then:
+        - lambda: 'id(box).rename_cat(name, new_name);'
         - api.respond: *answer
     - action: set_cat_weight
       variables:

@@ -163,6 +163,8 @@ class Litterbox : public Component {
   bool add_cat(const std::string &name, float kg);
   /** Forgets its weight and today's counts too. */
   bool remove_cat(const std::string &name);
+  /** Keeps its weight and today's counts. */
+  bool rename_cat(const std::string &name, const std::string &new_name);
   /** `cat` is its place; 0 kg clears it. */
   bool set_cat_weight(int cat, float kg);
   /** Why the last of these was refused; empty if it wasn't. */
@@ -253,7 +255,11 @@ class Litterbox : public Component {
   void set_visits_(float n);
   void set_litter_(float kg);
   void load_cats_();
-  bool cat_changes_(size_t cat) const { return this->wanted_names_[cat] != this->cat_names_.value[cat]; }
+  /** Whether its place is about to have another cat, or none. */
+  bool cat_changes_(size_t cat) const {
+    return !this->renamed_[cat] && this->wanted_names_[cat] != this->cat_names_.value[cat];
+  }
+  bool can_be_called_(const std::string &cat, int place);
   int find_cat_(const std::string &name) const;
   bool is_cat_sensor_(const sensor::Sensor *sensor) const;
   bool refuse_cat_(const char *why);
@@ -298,6 +304,7 @@ class Litterbox : public Component {
   // The cats as asked for; the ones in use follow between visits.
   std::array<CatName, MAX_CATS> wanted_names_{};
   std::array<float, MAX_CATS> wanted_weights_{};  // kg, only of a place that changes
+  std::array<bool, MAX_CATS> renamed_{};          // the wanted name is for the same cat
   bool cats_wanted_{false};
   bool restart_wanted_{false};
   uint32_t restart_wanted_ms_{0};

@@ -17,8 +17,8 @@ device's page in Home Assistant.
 
 ## Cats
 
-One set per cat, named after it. [`add_cat`](#add_cat) and
-[`remove_cat`](#remove_cat) change which cats there are. Daily
+One set per cat, named after it. [`add_cat`](#add_cat),
+[`remove_cat`](#remove_cat) and [`rename_cat`](#rename_cat) change them. Daily
 counts start over at midnight in the configured timezone.
 
 | Entity | Unit | What it tells you |
@@ -89,6 +89,14 @@ that restart.
 
 Removes the cat called `name`, with its weight and today's counts. It restarts
 like `add_cat`.
+
+### `rename_cat`
+
+Gives the cat called `name` a new one, `new_name`. It keeps its weight and
+today's counts, and restarts like `add_cat`.
+
+To Home Assistant the sensors are new, so their history stays under the old
+name. Visit records already made keep it too.
 
 ### `set_cat_weight`
 

@@ -193,7 +193,7 @@ def _schema():
         cv.Required(CONF_SCALE): cv.use_id(sensor.Sensor),
         cv.GenerateID(CONF_TIME_ID): cv.use_id(time_.RealTimeClock),
         # Only for a box that has no list of cats yet. From then on it keeps its
-        # own, which add_cat and remove_cat change.
+        # own, which add_cat, remove_cat and rename_cat change.
         cv.Optional(CONF_CATS, default=[]): cv.All(
             cv.ensure_list(_cat), cv.Length(max=MAX_CATS), _no_twins
         ),
