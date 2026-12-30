@@ -37,17 +37,32 @@ inline esp_reset_reason_t esp_reset_reason() { return fake_reset_reason; }
 #define ESP_LOGD ESP_LOG_ANY
 #define ESP_LOGCONFIG ESP_LOG_ANY
 
-// No journal: the visits are scored all the same.
+// The journal's partition. Without a size there is none: the visits are scored all the same.
 using esp_err_t = int;
 enum { ESP_OK = 0, ESP_FAIL = -1 };
 enum { ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, ESP_PARTITION_MMAP_DATA };
 using esp_partition_mmap_handle_t = int;
 struct esp_partition_t { uint32_t size; };
-inline const esp_partition_t *esp_partition_find_first(int, int, const char *) { return nullptr; }
-inline esp_err_t esp_partition_mmap(const esp_partition_t *, size_t, size_t, int, const void **,
-                                    esp_partition_mmap_handle_t *) { return ESP_FAIL; }
-inline esp_err_t esp_partition_write(const esp_partition_t *, size_t, const void *, size_t) { return ESP_FAIL; }
-inline esp_err_t esp_partition_erase_range(const esp_partition_t *, size_t, size_t) { return ESP_FAIL; }
+inline std::vector<uint8_t> fake_journal;
+inline const esp_partition_t *esp_partition_find_first(int, int, const char *) {
+  static esp_partition_t part;
+  part.size = fake_journal.size();
+  return part.size ? &part : nullptr;
+}
+inline esp_err_t esp_partition_mmap(const esp_partition_t *, size_t, size_t, int, const void **out,
+                                    esp_partition_mmap_handle_t *) {
+  *out = fake_journal.data();
+  return ESP_OK;
+}
+/** Flash only turns ones into zeros. */
+inline esp_err_t esp_partition_write(const esp_partition_t *, size_t at, const void *from, size_t n) {
+  for (size_t i = 0; i < n; i++) fake_journal.at(at + i) &= static_cast<const uint8_t *>(from)[i];
+  return ESP_OK;
+}
+inline esp_err_t esp_partition_erase_range(const esp_partition_t *, size_t at, size_t n) {
+  std::fill_n(fake_journal.begin() + at, n, 0xFF);
+  return ESP_OK;
+}
 inline uint32_t esp_rom_crc32_le(uint32_t crc, const uint8_t *, uint32_t) { return crc; }
 using TickType_t = uint32_t;
 using SemaphoreHandle_t = int *;
@@ -58,10 +73,28 @@ using TaskHandle_t = void *;
 inline SemaphoreHandle_t xSemaphoreCreateMutex() { return new int; }
 inline int xSemaphoreTake(SemaphoreHandle_t, TickType_t) { return pdTRUE; }
 inline int xSemaphoreGive(SemaphoreHandle_t) { return pdTRUE; }
-inline int xTaskCreate(void (*)(void *), const char *, int, void *, int, TaskHandle_t *) { return pdTRUE; }
+// The one task there is, the journal's, runs when the test says so, and once round.
+struct TaskWaits {};
+inline std::function<void()> fake_task;
+inline bool fake_task_woken = false;
+inline int xTaskCreate(void (*run)(void *), const char *, int, void *arg, int, TaskHandle_t *) {
+  fake_task = [run, arg] { run(arg); };
+  return pdTRUE;
+}
 inline void xTaskNotifyGive(TaskHandle_t) {}
-inline uint32_t ulTaskNotifyTake(int, TickType_t) { return 0; }
+inline uint32_t ulTaskNotifyTake(int, TickType_t) {
+  if (!fake_task_woken) throw TaskWaits{};
+  fake_task_woken = false;
+  return 1;
+}
 inline void vTaskDelay(TickType_t) {}
+inline void run_task_once() {
+  fake_task_woken = true;
+  try {
+    fake_task();
+  } catch (const TaskWaits &) {
+  }
+}
 
 // ---- ESPHome ----
 #define VERSION_CODE(a, b, c) (((a) << 16) | ((b) << 8) | (c))

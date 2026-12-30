@@ -10,6 +10,11 @@ grep -hoE '#include ["<](esphome|esp_|freertos)[^">]*' "$here"/../../components/
   mkdir -p "$tmp/$(dirname "$h")"
   echo '#include "esphome_stub.h"' > "$tmp/$h"
 done
-${CXX:-c++} -std=c++20 -O1 -Wall -I "$tmp" -I "$here" -o "$tmp/test" "$here/totals_test.cpp" \
-  "$here/../../components/litterbox/litterbox.cpp"
-"$tmp/test"
+failed=0
+for test in "$here"/*_test.cpp; do
+  ${CXX:-c++} -std=c++20 -O1 -Wall -I "$tmp" -I "$here" -o "$tmp/test" "$test" \
+    "$here/../../components/litterbox/litterbox.cpp"
+  echo "$(basename "$test" .cpp):"
+  "$tmp/test" || failed=1
+done
+exit $failed
