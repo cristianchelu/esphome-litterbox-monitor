@@ -113,7 +113,7 @@ NUMBERS = {
 BUTTONS = {
     "reset_clean": ("Reset Clean", ButtonAction.RESET_CLEAN, dict(icon="mdi:reload")),
     "reset_deep_clean_timer": ("Reset Deep Clean Timer", ButtonAction.RESET_DEEP_CLEAN, dict(icon="mdi:reload")),
-    "calibrate_scale": ("Calibrate Scale", ButtonAction.CALIBRATE, dict(icon="mdi:scale-bathroom")),
+    "calibrate_scale": ("Calibrate Scale", ButtonAction.CALIBRATE, dict(icon="mdi:scale-bathroom", **CONFIG)),
 }
 MAINTENANCE = "maintenance"
 MAINTENANCE_TYPES = ["scoop", "top_up", "deep_clean", "lifted"]
