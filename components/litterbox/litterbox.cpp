@@ -371,6 +371,19 @@ void Litterbox::end_event_() {
         (cat_event || continued || visit == nullptr || end_kg > 0.005f)) {
       this->last_visit_.value.at = UNDATED;
       this->visit_ms_ = millis();
+      if (!continued) {  // which is only the same cat leaving
+        VisitSummary summary{.at = UNDATED, .duration_s = duration};
+        if (cat_event) summary.cat = this->cat_names_.value[visit->detected_cat];
+        summary.type = elimination_type_str(visit ? visit->elimination_type : EliminationType::UNKNOWN);
+        this->visit_summary_ = summary;
+        this->summary_visit_ms_ = this->visit_ms_;
+      }
+      this->date_last_visit_();
+    }
+    if (box.kind != BoxEventKind::NONE) {
+      const bool added = box.kind == BoxEventKind::TOP_UP || box.kind == BoxEventKind::DEEP_CLEAN;
+      this->maintenance_summary_ = {UNDATED, box_event_str(box.kind), added ? box.litter_added_g : NAN};
+      this->summary_maintenance_ms_ = millis();
       this->date_last_visit_();
     }
 
@@ -630,6 +643,8 @@ void Litterbox::date_last_visit_() {
   if (!now.is_valid()) return;
   date(this->last_visit_.value.at, this->visit_ms_, millis(), now.timestamp);
   date(this->last_visit_.value.missed_to, this->missed_ms_, millis(), now.timestamp);
+  date(this->visit_summary_.at, this->summary_visit_ms_, millis(), now.timestamp);
+  date(this->maintenance_summary_.at, this->summary_maintenance_ms_, millis(), now.timestamp);
 }
 
 bool Litterbox::cat_in_since(time_t at) const {
@@ -821,17 +836,28 @@ void Litterbox::reset_clean() {
   this->write_();
 }
 
-void Litterbox::reset_deep_clean() { this->stamp_deep_clean_(); }
+void Litterbox::reset_deep_clean(time_t at) { this->stamp_deep_clean_(at); }
 
-void Litterbox::stamp_deep_clean_() {
+void Litterbox::stamp_deep_clean_(time_t at) {
   const auto now = this->clock_->now();
   // An unsynced clock reads as seconds since boot; stamping that would put the
   // due date fifty years in the past.
-  if (now.is_valid())
+  if (at != 0)
+    this->litter_changed_.value = at;
+  else if (now.is_valid())
     this->litter_changed_.value = now.timestamp;
   else
     ESP_LOGW(TAG, "Deep clean not stamped: clock not synced yet");
   this->publish_minutely_();
+}
+
+const char *Litterbox::calibration_state() const {
+  switch (this->step_) {
+    case Step::TARE: return "taring";
+    case Step::WEIGHT: return "weighing";
+    case Step::NONE: break;
+  }
+  return this->calibration_tared() ? "tared" : nullptr;
 }
 
 void Litterbox::calibrate_next() {
@@ -845,6 +871,7 @@ void Litterbox::calibrate_tare() {
   if (this->step_ != Step::NONE) return;
   ESP_LOGI(TAG, "Calibration: waiting for a stable reading of the empty scale");
   this->calibration_tare_new_ = NAN;
+  this->calibration_error_ = "";
   this->step_ = Step::TARE;
   this->step_ms_ = millis();
   this->averaged_.start();
@@ -857,6 +884,7 @@ void Litterbox::calibrate_weight(float known_kg) {
     return;
   }
   ESP_LOGI(TAG, "Calibration: waiting for a stable reading of %.3f kg", known_kg);
+  this->calibration_error_ = "";
   this->step_ = Step::WEIGHT;
   this->step_ms_ = millis();
   this->step_known_kg_ = known_kg;
@@ -869,12 +897,12 @@ void Litterbox::calibrate_weight(float known_kg) {
  */
 const char *Litterbox::calibration_step_(bool &zero_spoilt) {
   zero_spoilt = false;
-  if (!this->averaged_.ready()) return "not enough readings came";
+  if (!this->averaged_.ready()) return "Not enough readings came";
   const AveragedReading::Result now = this->averaged_.result();
-  if (now.stuck) return "the scale gives the same reading all the time, or is at the end of its range";
+  if (now.stuck) return "The scale gives the same reading all the time, or is at the end of its range";
 
   if (this->step_ == Step::TARE) {
-    if (now.spread > this->calibration_noise_) return "the scale never stood still";
+    if (now.spread > this->calibration_noise_) return "The scale never stood still";
     this->set_calibration_zero_(now);
     return nullptr;
   }
@@ -884,20 +912,21 @@ const char *Litterbox::calibration_step_(bool &zero_spoilt) {
   // vibration_threshold (5 g): with twice that the box would hardly ever rest.
   const float per_kg = (now.mean - this->calibration_tare_new_) / this->step_known_kg_;
   const float most = fabsf(per_kg) * this->vibration_threshold_ / 4;
-  if (per_kg == 0.0f || now.spread > most) return "the weight made no clear difference, or never stood still";
+  if (per_kg == 0.0f || now.spread > most) return "The weight made no clear difference, or never stood still";
   // The other way round than before, and by the old calibration the board is bare
   // now: the weight was on in the first step. That happens after a first step
   // that was lost unseen, so take this one for it.
   const float old_per_kg = this->calibration_coefficient_.value;
   if (this->calibration().valid() && (per_kg < 0) != (old_per_kg < 0) &&
       fabsf((now.mean - this->calibration_tare_.value) / old_per_kg) * 1000.0f < this->box_off_tolerance_) {
-    ESP_LOGW(TAG, "Calibration: the board looks bare now, so this is the first step");
+    this->calibration_error_ = "The board looks bare, so this counted as the first step: now put the weight on";
+    ESP_LOGW(TAG, "Calibration: %s", this->calibration_error_);
     this->set_calibration_zero_(now);
     return nullptr;
   }
   if (this->calibration_tare_spread_ > most) {
     zero_spoilt = true;
-    return "the bare board wasn't still enough";
+    return "The bare board wasn't still enough";
   }
   this->step_ = Step::NONE;
   this->calibration_coefficient_.value = per_kg;
@@ -932,6 +961,7 @@ void Litterbox::poll_calibration_() {
     const char *problem = this->calibration_step_(zero_spoilt);
     if (problem == nullptr) return;
     if (zero_spoilt) this->calibration_tare_new_ = NAN;
+    this->calibration_error_ = problem;
     this->step_ = Step::NONE;
     ESP_LOGE(TAG, "Calibration: %s. %s", problem,
              this->calibration_tared() ? "Try the known weight again." : "Start again with the bare board.");
@@ -990,6 +1020,38 @@ void Litterbox::publish_cats_() {
     cat.daily_pees->publish_state(this->daily_pees_.value[i]);
     cat.daily_poops->publish_state(this->daily_poops_.value[i]);
   }
+}
+
+BoxStatus Litterbox::status() const {
+  BoxStatus s{};
+  s.waste_g = this->waste_g_;
+  s.visits_since_clean = this->visits_;
+  s.litter_kg = this->litter_kg_;
+  s.box_g = this->empty_box_weight_->state;
+  s.litter_full_kg = this->full_litter_weight_->state;
+  s.deep_clean_days = this->litter_change_interval_->state;
+  s.classification_g = this->classification_threshold_->state;
+  if (this->litter_changed_.value != 0)
+    s.deep_clean_due = this->litter_changed_.value + (time_t) (s.deep_clean_days * 86400.0f);
+  s.scale_kg = this->raw_kg_;
+  s.tared_kg = this->tared_kg_;
+  s.box_state = this->box_shown_ ? box_state_str(this->shown_box_) : nullptr;
+  s.base_unstable = this->wobble_level_.value >= WobbleMeter::FULL;
+  s.cat_inside = this->occupied_ || this->cat_on_.on();
+  s.still = this->vibrating_.known() && !this->vibrating_.on();
+  const bool rests = s.still && !this->open_ && !this->active_.on() && this->box_shown_ && this->shown_box_ == BoxState::NORMAL;
+  s.litter_now_kg = rests && s.box_g > 0 ? s.scale_kg - (s.box_g + s.waste_g) / 1000.0f : NAN;
+  s.zero_drift_g = this->zero_drift_->state;
+  s.wobble_g = this->scale_wobble_->state;
+  s.measured_box_g = this->measured_box_weight_->state;
+  s.visits_today = this->daily_visits_.value;
+  s.pees_today = this->daily_pees_.value;
+  s.poops_today = this->daily_poops_.value;
+  s.last_visit = this->visit_summary_;
+  s.last_maintenance = this->maintenance_summary_;
+  if (s.last_visit.at == UNDATED) s.last_visit.at = 0;
+  if (s.last_maintenance.at == UNDATED) s.last_maintenance.at = 0;
+  return s;
 }
 
 /** What moves with time or with a setting. */
