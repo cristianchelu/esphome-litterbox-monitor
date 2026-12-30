@@ -23,6 +23,10 @@ struct Box {
 
   explicit Box(esp_reset_reason_t why) {
     fake_reset_reason = why;
+    // A crash loses what was saved but not synced; anything else shuts down first, or is a power_cut().
+    if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT ||
+        why == ESP_RST_CPU_LOCKUP)
+      fake_flash.lose_ram();
     get_box_monitor() = BoxMonitor{};
     get_analyzer() = StateAnalyzer{};
     box.set_scale(&scale);
@@ -78,23 +82,21 @@ struct Box {
     box.setup();
   }
 
+  void tick() {
+    fake_ms += 10;
+    box.loop();
+    box.run_timers();
+    if (millis() % 60000 == 0) global_preferences->sync();  // flash_write_interval
+  }
   /** `s` seconds at `g`, give or take `noise`. Uncalibrated, so a count is a kg. */
   void at(float g, float s, float noise = 0) {
     for (int i = 0; i < s * 10; i++) {
-      for (int k = 0; k < 10; k++) {
-        fake_ms += 10;
-        box.loop();
-        box.run_timers();
-      }
+      for (int k = 0; k < 10; k++) tick();
       scale.publish_state((g + (i % 2 ? noise : -noise)) / 1000.0f);
     }
   }
   void silent(float s) {
-    for (int i = 0; i < s * 100; i++) {
-      fake_ms += 10;
-      box.loop();
-      box.run_timers();
-    }
+    for (int i = 0; i < s * 100; i++) tick();
   }
   /** Luna, leaving `g` behind on `level`. */
   void visit(float level, float g) {
@@ -103,6 +105,11 @@ struct Box {
     at(level + 2500, 0.3);
     at(level + g, 20);
   }
+  /** From `level` down to `to`, long enough to be seen as one. */
+  void scoop(float level, float to) {
+    for (int i = 0; i < 20; i++) at(level + 200, 1), at(to - 50, 1);
+    at(to, 20);
+  }
   /** As ESPHome does before a restart or a sleep: the box first, then flash. */
   void shut_down() {
     box.on_shutdown();
@@ -110,7 +117,7 @@ struct Box {
   }
 };
 
-static void power_cut() { fake_flash.written = fake_flash.flash; }
+static void power_cut() { fake_flash.lose_ram(); }
 
 static int failures = 0;
 #define NEAR(a, b, tol) \
@@ -189,6 +196,80 @@ static void test_a_visit_just_before_sleep_is_kept() {
   has_totals(b, 130, 3);
 }
 
+static void test_kept_after_any_crash() {
+  for (auto why : {ESP_RST_INT_WDT, ESP_RST_WDT, ESP_RST_CPU_LOCKUP}) kept_after(why);
+}
+
+// ---- A crash just after something happened ----
+
+static void test_crash_after_a_visit() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 30);
+    b.visit(LEVEL_G + 90, 40);
+  }
+  Box b(ESP_RST_PANIC);
+  has_totals(b, 130, 3);
+  b.at(LEVEL_G + 130, 30);
+  has_totals(b, 130, 3);
+}
+static void test_crash_after_a_scoop() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 30);
+    b.scoop(LEVEL_G + 90, LEVEL_G);
+    has_totals(b, 0, 0);
+  }
+  Box b(ESP_RST_PANIC);
+  has_totals(b, 0, 0);
+  b.at(LEVEL_G, 30);
+  b.visit(LEVEL_G, 50);
+  has_totals(b, 50, 1);
+}
+static void test_crash_after_reset_clean() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 30);
+    b.box.reset_clean();
+  }
+  Box b(ESP_RST_PANIC);
+  has_totals(b, 0, 0);
+  b.at(LEVEL_G + 90, 30);
+  has_totals(b, 0, 0);
+}
+
+// ---- Power gone in the middle of a write ----
+
+/** What comes back may be unknown, but never what was before. */
+static void test_power_gone_between_two_values() {
+  a_day_in_use();
+  const auto before = fake_flash.flash;
+  int known = 0;
+  for (int n = 0; n < 16; n++) {
+    fake_flash.flash = before;
+    fake_flash.lose_ram();
+    {
+      Box b(ESP_RST_SW);
+      b.at(LEVEL_G + 90, 65);  // all in one minute, between two syncs
+      b.at(LEVEL_G + 390, 0.5);
+      b.at(LEVEL_G + 93, 9);  // moves the tare, so that is saved first
+      fake_flash.power_for = n;
+      b.at(LEVEL_G + CAT_G, 20, 15);
+      b.at(LEVEL_G + 133, 30);
+    }
+    power_cut();
+    Box b(ESP_RST_POWERON);
+    b.at(LEVEL_G + 133, 30);
+    if (std::isnan(b.waste.state)) continue;
+    has_totals(b, 130, 3);
+    known++;
+  }
+  NEAR(known > 0, true, 0);
+}
+
 // ---- After a power cut ----
 
 /** The box after a power cut, now at `g`. */
@@ -210,9 +291,20 @@ static void test_power_cut_a_little_lighter() {
   a_day_in_use();
   has_totals(*back_at(LEVEL_G + 90 - 15), 90, 2);
 }
+/** Drying litter and temperature move the zero without an event. */
+static void test_power_cut_after_a_slow_drift() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 30);
+    for (int i = 1; i <= 15; i++) b.at(LEVEL_G + 90 - 3 * i, 5);
+    b.shut_down();
+  }
+  has_totals(*back_at(LEVEL_G + 45), 90, 2);
+}
 static void test_brownout_is_a_power_cut() {
   a_day_in_use();
-  unknown(*back_at(LEVEL_G - 100, ESP_RST_BROWNOUT));
+  for (auto why : {ESP_RST_BROWNOUT, ESP_RST_EXT, ESP_RST_UNKNOWN}) unknown(*back_at(LEVEL_G - 100, why));
 }
 static void test_power_cut_lighter() {
   a_day_in_use();
@@ -364,6 +456,8 @@ int main(int argc, char **argv) {
   struct { const char *name; void (*run)(); } tests[] = {
 #define T(name) {#name, test_##name}
       T(kept_after_an_update), T(kept_after_a_crash), T(kept_after_a_hang), T(kept_after_deep_sleep),
+      T(kept_after_any_crash), T(crash_after_a_visit),
+      T(crash_after_a_scoop), T(crash_after_reset_clean), T(power_cut_after_a_slow_drift), T(power_gone_between_two_values),
       T(visits_add_up_after_a_restart), T(a_visit_just_before_sleep_is_kept), T(power_cut_same_weight),
       T(power_cut_a_little_lighter), T(brownout_is_a_power_cut), T(power_cut_lighter), T(power_cut_heavier),
       T(power_cut_with_the_cat_in), T(unknown_stays_unknown), T(known_again_after_a_clean),

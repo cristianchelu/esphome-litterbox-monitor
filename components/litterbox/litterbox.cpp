@@ -134,8 +134,9 @@ void Litterbox::dump_config() {
 }
 
 void Litterbox::save_() {
-  // Before the tare: flash is written in this order, and a new tare with the old
-  // waste would look like nothing happened.
+  // Before the tare: a new tare with the old waste would look like nothing
+  // happened. ESPHome writes in the order things were first saved since its last
+  // write, so whatever moves the tare must also write_() at once.
   if (!this->totals_.value.in_doubt)
     this->totals_.value = {this->waste_g_, this->visits_, this->litter_kg_};
   this->totals_.save();
@@ -153,6 +154,12 @@ void Litterbox::save_() {
   this->calibrated_at_.save();
   this->calibration_tare_.save();
   this->calibration_coefficient_.save();
+}
+
+/** Into flash now: a crash loses what waits there for ESPHome's next write, up to a minute. */
+void Litterbox::write_() {
+  this->save_();
+  global_preferences->sync();
 }
 
 // ---------------------------------------------------------------------------
@@ -357,6 +364,7 @@ void Litterbox::end_event_() {
     end.project = ESPHOME_PROJECT_NAME;
     end.version = ESPHOME_PROJECT_VERSION;
     this->journal_(end, cfg);
+    this->write_();
   }
   // Closed by the timeout or by settled litter: the scale is still busy.
   if (this->active_.on()) this->begin_event_();
@@ -709,6 +717,7 @@ void Litterbox::reset_clean() {
   this->set_waste_(0);
   this->set_visits_(0);
   this->set_litter_(this->raw_kg_ - this->empty_box_weight_->state / 1000.0f);
+  this->write_();
 }
 
 void Litterbox::reset_deep_clean() { this->stamp_deep_clean_(); }

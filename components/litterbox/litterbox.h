@@ -268,6 +268,7 @@ class Litterbox : public Component {
   void publish_cats_();
   void publish_minutely_();
   void save_();
+  void write_();
 
   sensor::Sensor *scale_{nullptr};
   time::RealTimeClock *clock_{nullptr};
