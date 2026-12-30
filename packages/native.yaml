@@ -1,0 +1,57 @@
+# Home Assistant over the ESPHome API: the clock, the entities and the actions.
+time:
+  - platform: homeassistant
+    timezone: ${timezone}
+
+api:
+  encryption:
+    key: !secret litterbox_api_key
+  actions:
+    # The cats, with the id set_cat_weight takes for each and the weight stored
+    # for it in kg, 0 when none is. match_tolerance is how far from it, as a
+    # share, a reading still counts as that cat.
+    - action: get_cats
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              root["match_tolerance"] = id(box).match_tolerance();
+              JsonArray cats = root["cats"].to<JsonArray>();
+              for (size_t i = 0; i < litterbox::MAX_CATS; i++) {
+                if (!*id(box).cat_name(i)) continue;
+                JsonObject cat = cats.add<JsonObject>();
+                cat["id"] = i + 1;
+                cat["name"] = id(box).cat_name(i);
+                cat["weight"] = id(box).cat_weight(i);
+              }
+    # The box restarts by itself after these two, once no cat is in it.
+    - action: add_cat
+      variables:
+        name: string
+        weight: float
+      then:
+        - lambda: 'id(box).add_cat(name, weight);'
+        - api.respond: &answer
+            success: !lambda 'return !*id(box).cat_error();'
+            error_message: !lambda 'return id(box).cat_error();'
+    - action: remove_cat
+      variables:
+        name: string
+      then:
+        - lambda: 'id(box).remove_cat(name);'
+        - api.respond: *answer
+    - action: set_cat_weight
+      variables:
+        cat: int
+        weight: float
+      then:
+        - lambda: 'id(box).set_cat_weight(cat - 1, weight);'
+        - api.respond: *answer
+    - action: calibration_tare
+      then:
+        - lambda: 'id(box).calibrate_tare();'
+    - action: calibration_weight
+      variables:
+        known_weight_kg: float
+      then:
+        - lambda: 'id(box).calibrate_weight(known_weight_kg);'

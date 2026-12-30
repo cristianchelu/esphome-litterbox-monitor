@@ -1,0 +1,27 @@
+# Wi-Fi, updates and the signal sensor: the same for every build.
+logger:
+  level: INFO
+
+ota:
+  - platform: esphome
+    password: !secret litterbox_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Litterbox Fallback Hotspot"
+    password: !secret litterbox_ap_password
+
+captive_portal:
+
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    entity_category: diagnostic
+    update_interval: 15s
+    filters:
+      # RSSI swings a few dB between samples: the median of four, once a minute.
+      - median:
+          window_size: 4
+          send_every: 4

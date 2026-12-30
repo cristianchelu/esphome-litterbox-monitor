@@ -293,8 +293,8 @@ been built yet.
 ## Implementation
 
 The entire implementation lives in
-[`state_analyzer.h`](../state_analyzer.h) -- a single C++ header included
-by the ESPHome configuration.  No external dependencies, no network
+[`state_analyzer.h`](../components/litterbox/state_analyzer.h) -- a single C++ header in
+the `litterbox` component.  No external dependencies, no network
 calls, no cloud.  It runs comfortably within the memory and CPU budget
 of a classic ESP32 -- provided the chip has a hardware FPU (see the
 README's ESP32 notes); the math is float-heavy and software-float

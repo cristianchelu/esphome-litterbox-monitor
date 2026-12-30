@@ -127,18 +127,19 @@ Then wire the HX711 to the ESP32:
 | `DOUT` / `DT` | `GPIO16` |
 | `SCK` / `CLK` | `GPIO4` |
 
-Other pins work too, as long as you change them in the YAML.
+Other pins work too, as long as you change them in
+[`packages/board-esp32.yaml`](packages/board-esp32.yaml).
 
 ## Firmware
 
-You need ESPHome 2025.12 or newer.
+You need ESPHome 2026.6 or newer.
 
-1. Clone this repo, or copy these five files into one directory:
-   [`litterbox-monitor.yaml`](litterbox-monitor.yaml),
-   [`state_analyzer.h`](state_analyzer.h), [`visit_blob.h`](visit_blob.h),
-   [`visit_store.h`](visit_store.h) and [`wobble_meter.h`](wobble_meter.h).
+1. Clone this repo. [`litterbox-monitor.yaml`](litterbox-monitor.yaml) is the
+   file you flash. It takes the litterbox itself from [`components/`](components)
+   and the rest from [`packages/`](packages), one small file per choice: the
+   board, WiFi, Home Assistant and MQTT.
 
-2. Create a `secrets.yaml` next to them:
+2. Create a `secrets.yaml` next to it:
 
    ```yaml
    wifi_ssid: "..."
@@ -146,7 +147,7 @@ You need ESPHome 2025.12 or newer.
    litterbox_api_key: "..."      # 32 random bytes, in base64
    litterbox_ota_password: "..."
    litterbox_ap_password: "..."  # for the fallback hotspot, 8 characters or more
-   mqtt_broker: "..."            # host name or IP address
+   mqtt_broker: "..."            # host name or IP address, only with MQTT
    ```
 
    `openssl rand -base64 32` makes a suitable API key. The MQTT broker only
@@ -155,15 +156,19 @@ You need ESPHome 2025.12 or newer.
 
 3. Edit `litterbox-monitor.yaml`:
 
-   - **`cats`**, at the top: your cats' names, 1 to 5 of them. Each one gets its
-     own sensors in Home Assistant.
-   - **`timezone`**, below it: daily counts start over at midnight there.
-   - **`mqtt`**: the username and password your broker expects, instead of
+   - **`timezone`**, at the top: daily counts start over at midnight there.
+   - **`cats`**, at the bottom: your cats' names, up to 5 of them. Each one gets
+     its own sensors in Home Assistant. The monitor reads this list once, the
+     first time it starts. After that you
+     [add and remove cats](docs/REFERENCE.md#add_cat) from Home Assistant.
+   - **`board`**, under `packages`: on an ESP32-S3 Super Mini, use
+     `board-esp32-s3-supermini.yaml`. For any other board, or another kind of
+     scale, copy one of the two and change it. All the litterbox needs is a
+     sensor with raw counts, ten times a second.
+   - **`mqtt`**, under `packages`: remove the line if you have no broker.
+     Otherwise put the username and password it expects in
+     [`packages/mqtt.yaml`](packages/mqtt.yaml), instead of
      `litterbox`/`litterbox`.
-   - **`hx711`**: the pins, if you wired it differently.
-   - On an ESP32-S3, set `board: esp32-s3-devkitc-1` and pick HX711 pins that
-     exist on it. The development build is an ESP32-S3 Super Mini with
-     `GPIO13` for `DOUT` and `GPIO12` for `SCK`.
 
 4. Flash it with ESPHome, **over USB the first time**. Updates can go over WiFi.
 
@@ -207,7 +212,8 @@ subtract. Within 10% is close enough.
 
 Then give the monitor each weight in kg with the
 [`set_cat_weight`](docs/REFERENCE.md#set_cat_weight) action, numbering the cats
-in the order you named them. From then on it updates the weights itself.
+in the order you named them, or [`add_cat`](docs/REFERENCE.md#add_cat) for one
+that isn't in the YAML. From then on it updates the weights itself.
 
 That's it. The monitor is ready to use.
 

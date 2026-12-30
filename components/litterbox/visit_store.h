@@ -433,6 +433,10 @@ class VisitStore {
   void ship_() {
     Entry e;
     while (next_to_ship_(&e)) {
+      if (!publish_) {  // nobody takes the records: the journal only serves the analyzer
+        delivered_(e);
+        continue;
+      }
       bool ok = publish_(reinterpret_cast<const char *>(map_ + e.off + HEADER), e.len);
       if (!ok) {
         xSemaphoreTake(lock_, portMAX_DELAY);

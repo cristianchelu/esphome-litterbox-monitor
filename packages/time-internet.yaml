@@ -1,0 +1,4 @@
+# The clock for a build without the ESPHome API.
+time:
+  - platform: sntp
+    timezone: ${timezone}

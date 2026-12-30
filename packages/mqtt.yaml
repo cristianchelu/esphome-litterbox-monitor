@@ -1,0 +1,24 @@
+# Visit records over MQTT. Works beside native.yaml, or without it: add
+# time-internet.yaml then, as the clock no longer comes from Home Assistant.
+mqtt:
+  broker: !secret mqtt_broker
+  username: litterbox
+  password: litterbox
+  # Keeps ESPHome's own entities off the broker, the 10 Hz ones above all.
+  topic_prefix: null
+  discovery: false
+  discover_ip: false
+  log_topic: null
+  # Losing the broker is no reason to restart.
+  reboot_timeout: 0s
+  birth_message:
+    topic: ${mqtt_topic}/status
+    payload: online
+    retain: true
+  will_message:
+    topic: ${mqtt_topic}/status
+    payload: offline
+    retain: true
+
+litterbox_mqtt:
+  topic: ${mqtt_topic}

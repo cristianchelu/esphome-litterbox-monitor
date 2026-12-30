@@ -43,6 +43,8 @@ struct SampleDrop {
 /** Everything finalize() ran under that is not in StateResult or BoxEvent. */
 struct BlobConfig {
   float cat_weights_kg[SA_MAX_CATS];
+  // Whose they are: a place can pass to another cat before the record is read.
+  const char *cat_names[SA_MAX_CATS];  // no quotes or backslashes; empty or null = no cat
   float sd_threshold_g;
   float tare_kg;
   float auto_tare_kg;
@@ -210,6 +212,8 @@ class VisitRecorder {
 
     w.printf("\"config\":{\"cat_weights\":[");
     for (int i = 0; i < SA_MAX_CATS; i++) w.printf(i ? ",%.9g" : "%.9g", c.cat_weights_kg[i]);
+    w.printf("],\"cats\":[");
+    for (int i = 0; i < SA_MAX_CATS; i++) w.printf(i ? ",\"%s\"" : "\"%s\"", c.cat_names[i] ? c.cat_names[i] : "");
     w.printf("],\"sd_threshold\":%.9g,\"tare\":%.9g,\"auto_tare\":%.9g,\"spike\":%.9g,"
              "\"vibration\":%.9g,\"activity_off\":%d,\"timeout\":%d,",
              c.sd_threshold_g, c.tare_kg, c.auto_tare_kg, c.spike_threshold_kg, c.vibration_threshold_kg,

@@ -20,7 +20,7 @@
 // with more than 0.9 kg above the tare are padded with their last seconds,
 // because the old firmware cut events there while the new one keeps them
 // open until the added mass settles.
-#include "../../state_analyzer.h"
+#include "../../components/litterbox/state_analyzer.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>

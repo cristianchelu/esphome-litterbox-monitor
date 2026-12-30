@@ -17,7 +17,8 @@ device's page in Home Assistant.
 
 ## Cats
 
-One set per cat, using the names from the `cats` list in the YAML. Daily
+One set per cat, named after it. [`add_cat`](#add_cat) and
+[`remove_cat`](#remove_cat) change which cats there are. Daily
 counts start over at midnight in the configured timezone.
 
 | Entity | Unit | What it tells you |
@@ -57,8 +58,8 @@ All of these are kept across reboots.
 | **Full Litter Weight** | 0-20 kg | 0 | How much litter a freshly filled box holds, which Litter Level counts as 100%. At 0, Litter Level stays unavailable. |
 | **Classification Threshold** | 1-20 g | 4 | Standard deviation above which an elimination counts as a poop. Raise it if pees get reported as poops, lower it if poops get reported as pees. |
 
-The limits used to recognise scoops, top-ups and lifts are substitutions at
-the top of the YAML, each with a comment. [Box Tracking](BOX_TRACKING.md)
+The limits used to recognise scoops, top-ups and lifts are options of
+`litterbox:` in the YAML. [Box Tracking](BOX_TRACKING.md) lists them and
 explains how they are used.
 
 ## Buttons
@@ -71,13 +72,31 @@ explains how they are used.
 
 ## Actions
 
+### `add_cat`
+
+Adds a cat, up to 5 of them. Its sensors appear by themselves.
+
+| Parameter | Type | |
+|---|---|---|
+| `name` | string | Up to 23 bytes, without quotes, `\`, `/`, `+` or `#` |
+| `weight` | float | kg, 0-20. 0 if you don't know it yet. |
+
+The monitor can't recognise a cat until it has a weight. It restarts to show
+the change, once no visit is going on. The waste weight and the visits survive
+that restart.
+
+### `remove_cat`
+
+Removes the cat called `name`, with its weight and today's counts. It restarts
+like `add_cat`.
+
 ### `set_cat_weight`
 
 Sets a cat's stored weight, which is how the monitor recognises it.
 
 | Parameter | Type | |
 |---|---|---|
-| `cat` | int | 1-5, in the order of the `cats` list |
+| `cat` | int | Its `id` in [`get_cats`](#get_cats). For cats from the YAML, their place in the list. |
 | `weight` | float | kg, 0-20. 0 clears it. |
 
 For example, `cat: 1` and `weight: 5.2` set the first cat to 5.2 kg. Values out
@@ -85,7 +104,7 @@ of range are answered with an error.
 
 ### `get_cats`
 
-Lists the cats you named, with the number `set_cat_weight` takes for each and
+Lists the cats, with the number `set_cat_weight` takes for each and
 the weight stored for it:
 
 ```json
@@ -132,7 +151,7 @@ studied elsewhere.
 
 | Topic | Content |
 |---|---|
-| `cathealth/litterbox/visit/last` | The last visit, retained, in the binary format described in [`visit_blob.h`](../visit_blob.h) |
+| `cathealth/litterbox/visit/last` | The last visit, retained, in the binary format described in [`visit_blob.h`](../components/litterbox/visit_blob.h) |
 | `cathealth/litterbox/status` | `online` or `offline`, retained |
 
 Change the `mqtt_topic` substitution to publish somewhere else, which you'll
@@ -146,6 +165,9 @@ The analyzer needs that partition too. Only the last seven minutes of a visit
 fit in RAM and the rest is read back from flash, so without it a longer visit
 is counted but not classified. This is why the first flash
 [has to be over USB](../README.md#firmware).
+
+[MQTT topics](MQTT.md) is a proposal for the rest: readings, settings and cats
+over MQTT.
 
 ## More than one litterbox
 

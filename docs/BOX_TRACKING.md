@@ -25,7 +25,7 @@ The stillest cat in the recorded visits managed 11 s. Poured litter holds it
 forever. So a rise that stays inert for 30 s is litter, even if the bag
 happens to weigh exactly what your cat does.
 
-`BoxMonitor` in [state_analyzer.h](../state_analyzer.h) sees every sample,
+`BoxMonitor` in [state_analyzer.h](../components/litterbox/state_analyzer.h) sees every sample,
 not just during events, because the interesting moments straddle event
 boundaries (box leaves in one event, comes back in the next). It tracks two
 things:
@@ -76,7 +76,7 @@ reads is drift, and it gets folded into the calibration offset. Published as
 board more than 300 g from zero is left alone on the assumption something
 is wedged under it.
 
-All thresholds are substitutions at the top of the YAML:
+All thresholds are options of `litterbox:` in the YAML:
 `box_off_tolerance`, `box_empty_tolerance`, `monitor_lift_threshold`,
 `lift_return_tolerance`, `min_top_up_weight`, `top_up_settle_time`, plus
 `min_clean_event_weight` and `min_clean_event_duration` for scoops.

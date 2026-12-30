@@ -1,0 +1,17 @@
+# Classic ESP32 dev board, one HX711 on GPIO16/GPIO4.
+esp32:
+  board: esp32dev
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+sensor:
+  - platform: hx711
+    id: scale_counts
+    name: "Analog sensor value"
+    dout_pin: GPIO16
+    clk_pin: GPIO4
+    gain: 128
+    update_interval: 100ms
+    entity_category: diagnostic
+    disabled_by_default: True
