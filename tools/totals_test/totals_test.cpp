@@ -511,6 +511,66 @@ static void test_deep_clean_before_it_looked() {
   has_totals(b, 0, 0);
 }
 
+/** Heavier at one start is still there at the next: only what changed since then counts. */
+static void test_heavier_before_a_power_cut() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 130, 30);
+    b.shut_down();
+  }
+  auto b = back_at(LEVEL_G + 130);
+  has_totals(*b, 90, 2);
+  b->visit(LEVEL_G + 130, 30);
+  has_totals(*b, 160, 3);
+}
+static void test_scooped_after_it_started_heavier() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 130, 30);
+    b.shut_down();
+  }
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 95, 30);
+  unknown(b);
+}
+static void test_crash_with_a_still_cat_in() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + CAT_G, 5, 15);
+    b.at(LEVEL_G + CAT_G, 130, 3);
+  }
+  Box b(ESP_RST_PANIC);
+  b.at(LEVEL_G + 130, 30);
+  has_totals(b, 90, 2);
+}
+static void test_heavier_then_a_visit_then_a_restart() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 130, 30);
+    b.visit(LEVEL_G + 130, 30);
+    b.shut_down();
+  }
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 160, 30);
+  has_totals(b, 160, 3);
+}
+static void test_heavier_then_reset_clean_then_a_restart() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 130, 30);
+    b.box.reset_clean();
+    b.shut_down();
+  }
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 130, 30);
+  has_totals(b, 0, 0);
+}
+
 // ---- The rest ----
 
 static void test_new_box_knows_nothing() {
@@ -554,6 +614,7 @@ static void test_no_flash_writes_at_rest() {
 int main(int argc, char **argv) {
   struct { const char *name; void (*run)(); } tests[] = {
 #define T(name) {#name, test_##name}
+      T(heavier_before_a_power_cut), T(scooped_after_it_started_heavier), T(crash_with_a_still_cat_in), T(heavier_then_a_visit_then_a_restart), T(heavier_then_reset_clean_then_a_restart),
       T(a_visit_after_it_started_lighter), T(a_still_cat_in_after_a_power_cut),
       T(kept_after_an_update), T(kept_after_a_crash), T(kept_after_a_hang), T(kept_after_deep_sleep),
       T(kept_after_any_crash), T(kept_after_a_restart_with_the_cat_in), T(crash_after_a_visit),

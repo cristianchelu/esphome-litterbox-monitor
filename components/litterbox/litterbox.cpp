@@ -54,6 +54,7 @@ void Litterbox::setup() {
   this->litter_changed_.load();
   this->tare_.load();
   this->auto_tare_.load();
+  this->found_.load();
   this->calibrated_at_.load();
   this->calibration_tare_.load();
   this->calibration_coefficient_.load();
@@ -151,6 +152,7 @@ void Litterbox::save_() {
   this->litter_changed_.save();
   this->tare_.save();
   this->auto_tare_.save();
+  this->found_.save();
   this->calibrated_at_.save();
   this->calibration_tare_.save();
   this->calibration_coefficient_.save();
@@ -345,6 +347,7 @@ void Litterbox::end_event_() {
     } else {
       this->tare_.value = this->raw_kg_ - zero_kg;
       this->auto_tare_.value = 0;
+      this->found_.value = 0;
       this->continues_ = false;
     }
 
@@ -532,14 +535,16 @@ void Litterbox::restore_totals_() {
  * Once after every start, when the scale is quiet and before the tare moves:
  * whatever went on as the box started opened no event. Lighter is unknown, not
  * a scoop: the level can sink that much by itself. Heavier is unknown only after
- * a power cut; otherwise it is a visit's waste, and is added with the next one.
+ * a power cut; otherwise it is a visit's waste, and is added with the next
+ * event of 10 s or more.
  */
 void Litterbox::judge_totals_() {
   if (this->weighed_ || std::isnan(this->raw_kg_) || get_box_monitor().absent()) return;
   this->weighed_ = true;
   const bool in_doubt = this->totals_.value.in_doubt;
   this->totals_.value.in_doubt = 0;
-  const float moved_g = (this->raw_kg_ - this->tare_.value - this->auto_tare_.value) * 1000.0f;
+  const float above_kg = this->raw_kg_ - this->tare_.value - this->auto_tare_.value;
+  const float moved_g = (above_kg - this->found_.value) * 1000.0f;
   const bool same = fabsf(moved_g) <= -this->min_clean_event_weight_;
   const bool known = same || (moved_g > 0 && !in_doubt);
   ESP_LOGI(TAG, "Box %+.0f g since before the start: waste, visits and litter %s", moved_g,
@@ -552,10 +557,12 @@ void Litterbox::judge_totals_() {
     if (!this->open_ && !this->active_.on()) {
       this->tare_.value = this->raw_kg_;
       this->auto_tare_.value = 0;
+      this->found_.value = 0;
     }
   } else if (in_doubt) {
     this->restore_totals_();
   }
+  if (known && !same && !this->active_.on()) this->found_.value = above_kg;
   this->publish_minutely_();
   this->write_();
 }
@@ -734,6 +741,7 @@ void Litterbox::reset_clean() {
   this->set_cat_detected_(false);
   this->tare_.value = this->raw_kg_;
   this->auto_tare_.value = 0;
+  this->found_.value = 0;
   this->weighed_ = true;
   this->totals_.value.in_doubt = 0;
   this->set_waste_(0);
