@@ -511,15 +511,9 @@ static void test_no_flash_writes_at_rest() {
   NEAR(fake_flash.written[1944399030U ^ 0x0ca75003] == before, true, 0);
 }
 
-<<<<<<< HEAD
 int main() {
   const Test tests[] = {
-=======
-int main(int argc, char **argv) {
-  struct { const char *name; void (*run)(); } tests[] = {
-#define T(name) {#name, test_##name}
       T(heavier_then_sinks_back_then_a_restart),
->>>>>>> feat/modularity-totals
       T(put_back_washed_and_fuller), T(put_back_as_it_was),
       T(heavier_before_a_power_cut), T(scooped_after_it_started_heavier), T(crash_with_a_still_cat_in), T(heavier_then_a_visit_then_a_restart), T(heavier_then_reset_clean_then_a_restart),
       T(a_visit_after_it_started_lighter), T(a_still_cat_in_after_a_power_cut),
