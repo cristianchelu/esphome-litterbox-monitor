@@ -157,8 +157,10 @@ static void in_as_it_starts(esp_reset_reason_t why, float left) {
   const time_t ended = one_visit_then(nothing);
   Box b(why);
   b.at(LEVEL_G + 60 + CAT_G, 20, 15);
+  const time_t still_in = now();
   b.at(LEVEL_G + 60 + left, 30);
   NEAR(b.box.in_use(), false, 0);
+  NEAR(b.box.cat_in_since(still_in), true, 0);
   NEAR(b.box.cat_in_since(ended + 30), true, 0);
   b.at(LEVEL_G + 60 + left, 60);
   NEAR(b.box.cat_in_since(now() - 30), false, 0);
