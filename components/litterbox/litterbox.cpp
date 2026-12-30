@@ -716,6 +716,10 @@ bool Litterbox::is_cat_sensor_(const sensor::Sensor *sensor) const {
 // What can be asked of it
 
 void Litterbox::reset_clean() {
+  if (std::isnan(this->raw_kg_)) {
+    ESP_LOGW(TAG, "Not reset: the scale hasn't given a weight yet");
+    return;
+  }
   this->cancel_timeout("event_timeout");
   this->open_ = false;
   // Nothing to record, but the entry must be let go or the next visit can't open one.

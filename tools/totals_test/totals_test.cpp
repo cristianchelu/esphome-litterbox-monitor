@@ -453,6 +453,20 @@ static void test_scale_answers_late() {
   b.at(LEVEL_G + 90, 30);
   has_totals(b, 90, 2);
 }
+static void test_reset_clean_without_a_reading() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.silent(10);
+    b.box.reset_clean();
+    has_totals(b, 90, 2);
+    b.shut_down();
+  }
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 90, 30);
+  b.visit(LEVEL_G + 90, 40);
+  has_totals(b, 130, 3);
+}
 static void test_box_away_then_back() {
   a_day_in_use();
   power_cut();
@@ -522,7 +536,7 @@ int main(int argc, char **argv) {
       T(crash_after_a_scoop), T(crash_after_reset_clean), T(scooped_while_it_restarted), T(scooping_woke_it),
       T(washed_box_put_back_woke_it), T(scooped_off_the_board_across_a_restart), T(lighter_later_on_is_no_reason_to_doubt),
       T(power_cut_after_a_slow_drift), T(power_gone_between_two_values),
-      T(visits_add_up_after_a_restart), T(a_visit_just_before_sleep_is_kept), T(power_cut_same_weight),
+      T(reset_clean_without_a_reading), T(visits_add_up_after_a_restart), T(a_visit_just_before_sleep_is_kept), T(power_cut_same_weight),
       T(power_cut_a_little_lighter), T(brownout_is_a_power_cut), T(power_cut_lighter), T(power_cut_heavier),
       T(power_cut_with_the_cat_in), T(unknown_stays_unknown), T(known_again_after_a_clean),
       T(restart_before_it_looked), T(crash_before_it_looked), T(two_power_cuts_same_weight),
