@@ -61,6 +61,13 @@ standard deviation check over a 1-second window (< 16 g -- is the cat holding
 reasonably still?), combined with the weight being within 10% of a known cat.
 When the cat starts moving again, it drops back to `OCCUPIED`.
 
+A single wrong reading from the HX711 would look like movement for a whole
+second.  So a reading over 250 g away from its two neighbours is replaced by
+their mean, if those two are within 40 g of each other.  That also removes
+some very quick movements of the cat, but not digging or shifting.  It needs
+the reading after it, so everything is judged 100 ms late.  The visit record
+keeps the readings as they came.
+
 Two representative visits from the same cat show what the state machine
 actually sees -- the `ELIMINATING` window lands right where the cat holds
 still.  Standard deviation is on a log scale, since digging sits one to two
