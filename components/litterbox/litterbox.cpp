@@ -124,6 +124,13 @@ void Litterbox::loop() {
     this->restart_();
 }
 
+bool Litterbox::in_use() const {
+  // Activity counts by itself: a cat that is in when the box starts opens no
+  // event. Unknown for the first few seconds, until the scale has been looked at.
+  return this->open_ || !this->active_.known() || this->active_.on() || this->step_ != Step::NONE ||
+         this->calibration_tared() || this->cats_wanted_ || this->restart_wanted_;
+}
+
 void Litterbox::dump_config() {
   ESP_LOGCONFIG(TAG, "Litter box: calibration %.2f counts/kg, zero at %.0f counts",
                 this->calibration_coefficient_.value, this->calibration_tare_.value);

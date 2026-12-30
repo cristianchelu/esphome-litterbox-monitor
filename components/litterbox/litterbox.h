@@ -108,6 +108,13 @@ struct CatSensors {
   std::array<CatSensor *, 4> all() const { return {weight, daily_visits, daily_pees, daily_poops}; }
 };
 
+/** kg = (counts - zero_counts) / counts_per_kg. The zero follows the bare board's drift. */
+struct Calibration {
+  float zero_counts, counts_per_kg;
+  time_t at;  // 0 = never, or without a clock
+  bool valid() const { return this->counts_per_kg != 1.0f; }
+};
+
 class Litterbox : public Component {
  public:
   void setup() override;
@@ -135,6 +142,23 @@ class Litterbox : public Component {
   void set_visit_sink(VisitStore::PublishFn sink) { this->visit_sink_ = std::move(sink); }
   /** The sink can take records again (the broker is back). */
   void send_visits() { get_visit_store().kick(); }
+  /** Finished, but not taken by the sink yet. */
+  int unsent_visits() const { return get_visit_store().pending(); }
+
+  /**
+   * Whether sleeping or restarting now would cut something short. Has no time
+   * limit: it stays true while the broker is away.
+   */
+  bool is_busy() const { return this->in_use() || this->unsent_visits() > 0; }
+  /**
+   * The same without the unsent visits, which are safe in flash. No time limit
+   * here either: a calibration left after its first step keeps it true.
+   */
+  bool in_use() const;
+
+  Calibration calibration() const {
+    return {this->calibration_tare_.value, this->calibration_coefficient_.value, this->calibrated_at_.value};
+  }
 
   /**
    * The cats, each in a place from 0 to MAX_CATS - 1 that it keeps until it is

@@ -9,6 +9,7 @@ To build and set one up, start with the [README](../README.md).
 - [Buttons](#buttons)
 - [Actions](#actions)
 - [Diagnostics](#diagnostics)
+- [Letting it sleep](#letting-it-sleep)
 - [Visit records over MQTT](#visit-records-over-mqtt)
 - [More than one litterbox](#more-than-one-litterbox)
 
@@ -154,6 +155,21 @@ For tuning, and for finding out why something was or wasn't detected.
 | **Occupancy** | | On while there is weight in the box. *Off by default.* |
 | **Vibration** | | On while the reading is moving. *Off by default.* |
 | **Cat Event** | | On when the weight has been close to a known cat's for 2 seconds. *Off by default.* |
+
+## Letting it sleep
+
+For a box on a battery, or anything else that has to know when the box can be
+left alone. Call these from a lambda, with the `id` of `litterbox:`.
+
+| Function | What it tells you |
+|---|---|
+| `id(box).is_busy()` | A visit or cleaning is going on, a calibration is under way, a change of cats is waiting, or a visit hasn't been sent |
+| `id(box).in_use()` | The same without the unsent visits. They are safe in flash and can wait for the next time |
+| `id(box).unsent_visits()` | How many of those there are |
+| `id(box).calibration()` | `zero_counts`, `counts_per_kg`, `at` (Unix time, 0 if unknown) and `valid()` |
+
+They have no time limit. With the broker away `is_busy()` stays true, and so
+does a calibration left after its first step, so set a limit of your own.
 
 ## Visit records over MQTT
 
