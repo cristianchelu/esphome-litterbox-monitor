@@ -79,7 +79,7 @@ static void test_busy_while_calibrating() {
   settle(b, 5000);
   b.at(5100, 0.5);
   b.at(5000, 0.5);
-  b.box.calibrate_tare();  // waits for it to be still
+  b.box.calibrate_tare();  // takes 5 s
   IS(b.box.calibration_tared(), false);
   IS(b.box.in_use(), true);
   b.at(5000, 60);  // tared: the known weight is next
@@ -150,14 +150,18 @@ static void test_calibration_can_be_read() {
     Box b(ESP_RST_POWERON);
     settle(b, 5000);
     b.box.calibrate_tare();
+    b.at(5000, 10);
     IS(b.box.calibration().valid(), false);  // not before the second step
     b.at(7000, 10);
     b.box.calibrate_weight(1.0f);
+    b.at(7000, 4.9);
+    const time_t before = b.clock.now().timestamp;
+    b.at(7000, 0.1);
     const Calibration c = b.box.calibration();
     IS(c.valid(), true);
     NEAR(c.zero_counts, 5, 0.001);
     NEAR(c.counts_per_kg, 2, 0.001);
-    NEAR(c.at, b.clock.now().timestamp, 0);
+    NEAR(c.at, before, 1);
     b.shut_down();
   }
   Box b(ESP_RST_DEEPSLEEP);
@@ -168,6 +172,7 @@ static void test_a_silent_scale_calibrates_nothing() {
   Box b(ESP_RST_POWERON);
   b.silent(5);
   b.box.calibrate_tare();
+  b.silent(20);
   IS(b.box.calibration_tared(), false);
   b.box.calibrate_weight(1.0f);
   IS(b.box.calibration().valid(), false);
@@ -178,11 +183,11 @@ static void test_the_same_reading_twice_calibrates_nothing() {
   Box b(ESP_RST_POWERON);
   settle(b, 5000);
   b.box.calibrate_tare();
-  b.at(5000, 5);
+  b.at(5000, 6);
   b.box.calibrate_weight(1.0f);
+  b.at(5000, 20);
   IS(b.box.calibration().valid(), false);
   NEAR(b.box.calibration().counts_per_kg, 1, 0);
-  IS(b.box.in_use(), false);
 }
 /** No two readings of a real scale are the same. */
 static void test_noise_alone_calibrates_nothing() {
@@ -190,8 +195,9 @@ static void test_noise_alone_calibrates_nothing() {
     Box b(ESP_RST_POWERON);
     settle(b, 5000);
     b.box.calibrate_tare();
-    b.at(5000 + moved, 5, 1);
+    b.at(5000, 6, 1);
     b.box.calibrate_weight(1.0f);
+    b.at(5000 + moved, 20, 1);
     IS(b.box.calibration().valid(), false);
     NEAR(b.box.calibration().counts_per_kg, 1, 0);
   }
@@ -202,8 +208,9 @@ static void test_a_new_scale_calibrates() {
   constexpr float G = 1000 * 100;  // 100 counts a gram
   b.at(3e8f, 10, 2 * G);
   b.box.calibrate_tare();
-  b.at(3e8f + 200 * G, 5, 2 * G);
+  b.at(3e8f, 6, 2 * G);
   b.box.calibrate_weight(0.2f);
+  b.at(3e8f + 200 * G, 20, 2 * G);
   IS(b.box.calibration().valid(), true);
   NEAR(b.box.calibration().counts_per_kg, 100000, 3000);
 }

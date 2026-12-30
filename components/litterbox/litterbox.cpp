@@ -17,6 +17,9 @@ namespace esphome::litterbox {
 
 static const char *const TAG = "litterbox";
 
+static constexpr uint32_t CALIBRATION_STEP_MS = 15 * 1000;
+static constexpr uint32_t CALIBRATION_ZERO_MS = 15 * 60 * 1000;
+
 // ---------------------------------------------------------------------------
 // Settings and buttons
 
@@ -114,7 +117,7 @@ void Litterbox::loop() {
   this->activity_edge_(this->active_.poll(now));
   this->activity_edge_(this->active_.set(this->cat_on_.on() || this->vibrating_.on() || this->occupied_, now));
 
-  if (this->step_ != Step::NONE) this->calibration_step_();
+  this->poll_calibration_(now);
 
   if (this->cats_wanted_ && !this->open_) this->apply_cats_();
   // A few seconds late, so that several cats in a row take one restart. Not
@@ -184,8 +187,11 @@ void Litterbox::write_() {
 // One reading
 
 void Litterbox::on_counts_(float counts) {
-  this->last_counts_[this->last_counts_at_] = counts;
-  this->last_counts_at_ = (this->last_counts_at_ + 1) % this->last_counts_.size();
+  if (this->step_ != Step::NONE) {
+    this->averaged_.add(counts);
+    bool zero_spoilt;
+    this->calibration_step_(zero_spoilt);
+  }
   // Whatever ran out before this reading did so without it.
   this->vibration_edge_(this->vibrating_.poll(millis()));
   this->cat_on_.poll(millis());
@@ -794,9 +800,10 @@ void Litterbox::calibrate_next() {
 void Litterbox::calibrate_tare() {
   if (this->step_ != Step::NONE) return;
   ESP_LOGI(TAG, "Calibration: waiting for a stable reading of the empty scale");
+  this->calibration_tare_new_ = NAN;
   this->step_ = Step::TARE;
   this->step_ms_ = millis();
-  this->calibration_step_();
+  this->averaged_.start();
 }
 
 void Litterbox::calibrate_weight(float known_kg) {
@@ -809,47 +816,65 @@ void Litterbox::calibrate_weight(float known_kg) {
   this->step_ = Step::WEIGHT;
   this->step_ms_ = millis();
   this->step_known_kg_ = known_kg;
-  this->calibration_step_();
+  this->averaged_.start();
 }
 
-void Litterbox::calibration_step_() {
-  const bool still = !this->vibrating_.on();
-  if (!still && millis() - this->step_ms_ < 10000) return;
-  const Step step = this->step_;
+/**
+ * Tried after every reading. Finishes the step if the last 5 s will do; else
+ * answers what is wrong with them, and whether it is the zero of the first step.
+ */
+const char *Litterbox::calibration_step_(bool &zero_spoilt) {
+  zero_spoilt = false;
+  if (!this->averaged_.ready()) return "not enough readings came";
+  const AveragedReading::Result now = this->averaged_.result();
+  if (now.out_of_range) return "the scale is at the end of its range";
+
+  if (this->step_ == Step::TARE) {
+    if (now.spread > this->calibration_noise_) return "the scale never stood still";
+    this->step_ = Step::NONE;
+    this->calibration_tare_new_ = now.mean;
+    this->calibration_tare_spread_ = now.spread;
+    ESP_LOGI(TAG, "Calibration: zero at %.0f counts, spread %.0f. Now put the known weight on", now.mean, now.spread);
+    return nullptr;
+  }
+
+  // Only now is a gram known, so both steps are judged in it. Without the weight
+  // a gram is next to nothing, and the noise is far over the limit. The limit is
+  // what the box takes for movement: with more noise it would never rest.
+  const float per_kg = (now.mean - this->calibration_tare_new_) / this->step_known_kg_;
+  const float most = fabsf(per_kg) * this->vibration_threshold_;
+  if (per_kg == 0.0f || now.spread > most) return "the weight made no clear difference, or never stood still";
+  if (this->calibration_tare_spread_ > most) {
+    zero_spoilt = true;
+    return "the bare board wasn't still enough";
+  }
   this->step_ = Step::NONE;
-  if (!still) {
-    ESP_LOGE(TAG, "Calibration: the scale never stood still. Try again.");
-    if (step == Step::WEIGHT) this->calibration_tare_new_ = 0;
-    return;
-  }
-  const float counts = this->scale_->state;
-  if (!std::isfinite(counts)) {
-    ESP_LOGE(TAG, "Calibration: no reading. Try again.");
-    if (step == Step::WEIGHT) this->calibration_tare_new_ = 0;
-    return;
-  }
-  if (step == Step::TARE) {
-    this->calibration_tare_new_ = counts;
-    ESP_LOGI(TAG, "Calibration: now put the known weight on");
-    return;
-  }
-  const float per_kg = (counts - this->calibration_tare_new_) / this->step_known_kg_;
-  // By this calibration the scale has to be still right now. If only noise tells
-  // the two readings apart, that noise would be about the known weight.
-  const auto [least, most] = std::minmax_element(this->last_counts_.begin(), this->last_counts_.end());
-  if (per_kg == 0.0f || !((*most - *least) / fabsf(per_kg) < this->vibration_threshold_)) {
-    ESP_LOGE(TAG, "Calibration: the weight made no clear difference, or isn't still yet. Try again.");
-    this->calibration_tare_new_ = 0;
-    return;
-  }
   this->calibration_coefficient_.value = per_kg;
   this->calibration_tare_.value = this->calibration_tare_new_;
-  this->calibration_tare_new_ = 0;
-  const auto now = this->clock_->now();
-  this->calibrated_at_.value = now.is_valid() ? now.timestamp : 0;  // unknown beats 1970
+  this->calibration_tare_new_ = NAN;
+  const auto time = this->clock_->now();
+  this->calibrated_at_.value = time.is_valid() ? time.timestamp : 0;  // unknown beats 1970
   this->publish_minutely_();
-  ESP_LOGI(TAG, "Calibrated: zero at %.2f counts, %.2f counts/kg", this->calibration_tare_.value,
-           this->calibration_coefficient_.value);
+  ESP_LOGI(TAG, "Calibrated: zero at %.2f counts, %.2f counts/kg, spread %.1f g", this->calibration_tare_.value,
+           per_kg, now.spread / fabsf(per_kg) * 1000.0f);
+  return nullptr;
+}
+
+/** Its time limits: for a step, and for a zero that waits for the known weight. */
+void Litterbox::poll_calibration_(uint32_t now) {
+  if (this->step_ != Step::NONE) {
+    if (now - this->step_ms_ < CALIBRATION_STEP_MS) return;
+    bool zero_spoilt;
+    const char *problem = this->calibration_step_(zero_spoilt);
+    if (problem == nullptr) return;
+    if (zero_spoilt) this->calibration_tare_new_ = NAN;
+    this->step_ = Step::NONE;
+    ESP_LOGE(TAG, "Calibration: %s. %s", problem,
+             this->calibration_tared() ? "Try the known weight again." : "Start again with the bare board.");
+  } else if (this->calibration_tared() && now - this->step_ms_ >= CALIBRATION_ZERO_MS) {
+    this->calibration_tare_new_ = NAN;
+    ESP_LOGW(TAG, "Calibration: no known weight came. Start again with the bare board.");
+  }
 }
 
 // ---------------------------------------------------------------------------

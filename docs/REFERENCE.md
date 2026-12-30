@@ -137,6 +137,20 @@ The two presses of Calibrate Scale as separate actions. Call
 weights on it and their total as `known_weight_kg` (float, in kg, unlike the
 Calibration Known Weight setting). Problems are reported in the ESPHome log.
 
+Each step averages 5 seconds of readings, leaving out the two highest and the two
+lowest, and gives up after 15 seconds if they are never steady enough:
+
+| Step | Refused when | Then |
+|---|---|---|
+| Bare board | The readings spread by over 500 counts (`calibration_noise`) | Start again |
+| Known weight | They spread by over 20 g (`vibration_threshold`), as they also seem to when the weight isn't on | Repeat this step |
+| Known weight | The bare board's readings turn out to have spread by over 20 g | Start again |
+
+The spread is a standard deviation. The first step has to go by counts, as the
+box doesn't know yet how many make a gram. The bare board's reading is kept for
+15 minutes after the last attempt. The old calibration stays until a new one is
+finished.
+
 ## Diagnostics
 
 For tuning, and for finding out why something was or wasn't detected.
@@ -170,10 +184,10 @@ left alone. Call these from a lambda, with the `id` of `litterbox:`.
 | `id(box).unsent_visits()` | How many of those there are |
 | `id(box).calibration()` | `zero_counts`, `counts_per_kg`, `at` (Unix time, 0 if unknown) and `valid()` |
 
-They have no time limit, so set one of your own. `is_busy()` stays true while
-the broker is away. Both stay true after a calibration left at its first step,
-and can with something heavy left in the box that the scale never reads quite
-still.
+They have no time limit of their own, so set one of your own. `is_busy()` stays true while
+the broker is away. Both can stay true with something heavy left in the box that
+the scale never reads quite still, and do for 15 minutes after a calibration
+left at its first step.
 
 Both turn false a few seconds after the box is taken off the board, such as to
 wash it. If it then sleeps through the box coming back, that isn't recorded as a

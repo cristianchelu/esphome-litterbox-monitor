@@ -153,6 +153,9 @@ TUNING = {
     "top_up_settle_time": (SECONDS, "30s"),
     # g the average may wander in a visit before the base counts as wobbly.
     "wobble_threshold": (cv.positive_float, 100.0),
+    # Counts, the standard deviation over 5 s: a bare board noisier than this
+    # isn't still. There are no grams before a calibration.
+    "calibration_noise": (cv.positive_float, 500.0),
 }
 # fmt: on
 

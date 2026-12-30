@@ -189,12 +189,13 @@ You do this once, from the monitor's device page in Home Assistant. Enable the
 2. Enter the total, in grams, as `Calibration Known Weight`.
 3. Stand the base on a flat, level surface with **nothing on it**. Use shims if
    you need to.
-4. Press `Calibrate Scale`, and give it 10 seconds to settle.
-5. Put the bottles on the base and press `Calibrate Scale` again.
+4. Press `Calibrate Scale`, and leave the base alone for 15 seconds.
+5. Put the bottles on the base, press `Calibrate Scale` again, and wait another
+   15 seconds. You have 15 minutes to get here from step 4.
 
 `Raw Weight` should now show what the bottles weigh, and `Calibration Last
-Performed` the current time. If not, look for errors in the ESPHome log and
-repeat steps 3 to 5.
+Performed` the current time. If not, the ESPHome log says why, and whether to
+repeat only step 5 or start again from step 3.
 
 ### Litterbox
 

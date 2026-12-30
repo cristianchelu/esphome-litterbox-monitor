@@ -20,6 +20,7 @@
 #include "esphome/core/component.h"
 #include "esphome/core/preferences.h"
 
+#include "averaged_reading.h"
 #include "cat_sensor.h"
 #include "slow_flag.h"
 #include "state_analyzer.h"
@@ -156,8 +157,9 @@ class Litterbox : public Component {
   bool is_busy() const { return this->in_use() || this->unsent_visits() > 0; }
   /**
    * The same without the unsent visits, which are safe in flash. No time limit
-   * here either: a calibration left after its first step keeps it true, and so
-   * does something heavy left in the box that the scale never reads quite still.
+   * here either: something heavy left in the box that the scale never reads
+   * quite still keeps it true. So does a calibration left after its first step,
+   * for 15 minutes.
    * False while the box is off the board, once that is quiet.
    */
   bool in_use() const;
@@ -197,12 +199,16 @@ class Litterbox : public Component {
   /** The box was scooped and it went unnoticed: zero here, waste and visits to 0. */
   void reset_clean();
   void reset_deep_clean();
-  /** Two steps, each waiting up to 10 s for the scale to be still. */
+  /**
+   * Two steps. Each averages 5 s of readings, and waits up to 15 s for 5 that
+   * are steady. A refused second step can be repeated: the zero of the first is
+   * kept for 15 minutes, unless that is what was wrong.
+   */
   void calibrate_tare();
   void calibrate_weight(float known_kg);
   /** The next of the two, with the Calibration Known Weight setting. */
   void calibrate_next();
-  bool calibration_tared() const { return this->calibration_tare_new_ != 0.0f; }
+  bool calibration_tared() const { return !std::isnan(this->calibration_tare_new_); }
 
   LITTERBOX_ENTITY(sensor::Sensor, waste_weight)
   LITTERBOX_ENTITY(sensor::Sensor, visits_since_clean)
@@ -249,6 +255,7 @@ class Litterbox : public Component {
   LITTERBOX_TUNING(float, min_top_up_weight)
   LITTERBOX_TUNING(int, top_up_settle_time)
   LITTERBOX_TUNING(float, wobble_threshold)
+  LITTERBOX_TUNING(float, calibration_noise)
 
  protected:
   // One reading, in this order.
@@ -275,7 +282,8 @@ class Litterbox : public Component {
   void configure_box_();
   void stamp_deep_clean_();
   void roll_daily_counters_();
-  void calibration_step_();
+  const char *calibration_step_(bool &zero_spoilt);
+  void poll_calibration_(uint32_t now);
   void vibration_edge_(Edge edge);
   void activity_edge_(Edge edge);
   void set_cat_detected_(bool on);
@@ -343,9 +351,9 @@ class Litterbox : public Component {
   enum class Step : uint8_t { NONE, TARE, WEIGHT } step_{Step::NONE};
   uint32_t step_ms_{0};
   float step_known_kg_{0};
-  float calibration_tare_new_{0};  // counts, until the second step
-  std::array<float, 5> last_counts_{NAN, NAN, NAN, NAN, NAN};
-  uint8_t last_counts_at_{0};
+  AveragedReading averaged_;
+  float calibration_tare_new_{NAN};  // counts, until the second step
+  float calibration_tare_spread_{0};
 
   Kept<std::array<CatName, MAX_CATS>> cat_names_{0x0ca75001};
   Kept<Totals> totals_{0x0ca75003};

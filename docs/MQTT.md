@@ -228,8 +228,10 @@ or any while its own clock isn't set.
 3. `calibrated_at` in `stats` is new, and `kg` in `live` should now show your
    weight. If not, start over.
 
-Each step waits up to 10 seconds for the scale to be still. If it never is,
-`result` says so and `calibration` goes back to `null`.
+Each step takes 5 seconds, and up to 15 if the scale isn't still. If it never is,
+`result` says so. `calibration` then goes back to `null`, or to `tared` if only
+the second step has to be repeated. It also goes back to `null` when no known
+weight comes for 15 minutes.
 
 ## Home Assistant
 
