@@ -257,7 +257,10 @@ void Litterbox::on_level_(float kg) {
   this->set_cat_detected_(known_cat);
 
   // Follow the idle scale: temperature, drying litter.
-  if (fabsf(this->tared_kg_) < 0.005f && !this->active_.on()) this->auto_tare_.value += this->tared_kg_;
+  if (fabsf(this->tared_kg_) < 0.005f && !this->active_.on()) {
+    this->auto_tare_.value += this->tared_kg_;
+    if (this->weighed_) this->found_.value = 0;  // before that, judge_totals_ needs it
+  }
 
   this->vibration_edge_(this->vibrating_.set(!(fabsf(kg - this->last_raw_kg_) < this->vibration_threshold_), millis()));
   this->last_raw_kg_ = kg;
