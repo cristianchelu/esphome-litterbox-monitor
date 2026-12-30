@@ -1,4 +1,4 @@
-# Visit records over MQTT. Works beside native.yaml, or without it: add
+# Visit records, readings and commands over MQTT (docs/MQTT.md). Works beside native.yaml, or without it: add
 # time-internet.yaml then, as the clock no longer comes from Home Assistant.
 mqtt:
   broker: !secret mqtt_broker

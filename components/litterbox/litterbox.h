@@ -7,6 +7,7 @@
 // it and use the "For whoever is listening" and "What can be asked of it"
 // parts below. The analysis itself is in state_analyzer.h.
 #include <array>
+#include <cmath>
 #include <vector>
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
@@ -19,9 +20,12 @@
 #include "esphome/core/component.h"
 #include "esphome/core/preferences.h"
 
+#include "averaged_reading.h"
 #include "cat_sensor.h"
+#include "last_visit.h"
 #include "slow_flag.h"
 #include "state_analyzer.h"
+#include "totals.h"
 #include "visit_blob.h"
 #include "visit_store.h"
 #include "wobble_meter.h"
@@ -48,6 +52,8 @@ class Setting : public number::Number, public Component {
   explicit Setting(float first) : first_(first) {}
   void setup() override;
   float get_setup_priority() const override { return setup_priority::HARDWARE; }
+  /** As from Home Assistant, but the limits are the caller's to check. */
+  void change(float value) { this->control(value); }
 
  protected:
   void control(float value) override;
@@ -107,10 +113,44 @@ struct CatSensors {
   std::array<CatSensor *, 4> all() const { return {weight, daily_visits, daily_pees, daily_poops}; }
 };
 
-/** What a power cut makes unknown, but a restart of our own doesn't. */
-struct Carried {
-  bool valid;
-  float waste_g, visits, litter_kg;
+/** kg = (counts - zero_counts) / counts_per_kg. The zero follows the bare board's drift. */
+struct Calibration {
+  float zero_counts, counts_per_kg;
+  time_t at;  // 0 = never, or without a clock
+  bool valid() const {
+    return std::isfinite(this->zero_counts) && std::isfinite(this->counts_per_kg) && this->counts_per_kg != 0.0f &&
+           this->counts_per_kg != 1.0f;
+  }
+};
+
+/** The last visit since the box started. */
+struct VisitSummary {
+  time_t at{0};               // when it ended; 0 = the clock isn't set yet
+  CatName cat{};              // empty: it matched none
+  const char *type{nullptr};  // null: there was none
+  int duration_s{0};
+};
+/** The last time somebody saw to the box, as it noticed by itself since it started. */
+struct MaintenanceSummary {
+  time_t at{0};
+  const char *type{nullptr};  // null: there was none
+  float added_g{NAN};         // litter, by a top-up or a deep clean
+};
+
+/** All that the box knows of itself. NAN = unknown. */
+struct BoxStatus {
+  float waste_g, visits_since_clean, litter_kg;
+  float box_g, litter_full_kg;  // 0 = not set
+  float deep_clean_days, classification_g;
+  time_t deep_clean_due;    // 0 = no deep clean known
+  float scale_kg, tared_kg;  // all that stands on the scale; without the tare
+  float litter_now_kg;       // by the weight right now; NAN unless the box is at rest
+  const char *box_state;     // null in the first second
+  bool base_unstable, cat_inside, still;
+  float zero_drift_g, wobble_g, measured_box_g;
+  std::array<int, MAX_CATS> visits_today, pees_today, poops_today;
+  VisitSummary last_visit;
+  MaintenanceSummary last_maintenance;
 };
 
 class Litterbox : public Component {
@@ -118,7 +158,7 @@ class Litterbox : public Component {
   void setup() override;
   void loop() override;
   void dump_config() override;
-  void on_shutdown() override { this->save_(); }
+  void on_shutdown() override;
   // With the sensors: the scale is read while Wi-Fi is still connecting.
   float get_setup_priority() const override { return setup_priority::DATA; }
 
@@ -140,6 +180,48 @@ class Litterbox : public Component {
   void set_visit_sink(VisitStore::PublishFn sink) { this->visit_sink_ = std::move(sink); }
   /** The sink can take records again (the broker is back). */
   void send_visits() { get_visit_store().kick(); }
+  /** Finished, but not taken by the sink yet. */
+  int unsent_visits() const { return get_visit_store().pending(); }
+
+  /**
+   * Whether sleeping or restarting now would cut something short. Has no time
+   * limit: it stays true while the broker is away.
+   */
+  bool is_busy() const { return this->in_use() || this->unsent_visits() > 0; }
+  /**
+   * The same without the unsent visits, which are safe in flash. No time limit
+   * here either: something heavy left in the box that the scale never reads
+   * quite still keeps it true. So does a calibration left after its first step,
+   * for 15 minutes.
+   * False while the box is off the board, once that is quiet.
+   */
+  bool in_use() const;
+
+  /**
+   * When the last visit ended, by a cat it knew or one that left something; 0 =
+   * none yet, or before the clock was set.
+   */
+  time_t last_visit() const { return this->last_visit_.value.at == UNDATED ? 0 : this->last_visit_.value.at; }
+  /**
+   * Whether a cat has been in since `at`, or may have been: one can come and go
+   * unseen while the box starts or has no power, so then it is yes unless the
+   * box weighs the same and nothing over 0.9 kg was in as it started. A scoop
+   * reported late is only right if not, as reset_clean() would lose that visit's
+   * waste. Ask once the clock is set.
+   */
+  bool cat_in_since(time_t at) const;
+
+  Calibration calibration() const {
+    return {this->calibration_tare_.value, this->calibration_coefficient_.value, this->calibrated_at_.value};
+  }
+
+  BoxStatus status() const;
+
+  /** Unix seconds; 0 while the clock isn't set. */
+  time_t now() const;
+
+  /** When the litter was last changed; 0 = not known. */
+  time_t litter_changed() const { return this->litter_changed_.value; }
 
   /**
    * The cats, each in a place from 0 to MAX_CATS - 1 that it keeps until it is
@@ -152,6 +234,10 @@ class Litterbox : public Component {
   }
   /** How far from that, as a share, a reading still counts as that cat. */
   static float match_tolerance() { return StateAnalyzer::KNOWN_TOL; }
+  /** The place of the cat with that name, capitals or not; -1 = there is none. */
+  int cat_place(const std::string &name) const { return name.empty() ? -1 : this->find_cat_(name); }
+  /** Whether a change of the cats is still to be carried out and saved. */
+  bool cats_changing() const { return this->cats_wanted_; }
 
   // ---- What can be asked of it ----
 
@@ -171,13 +257,33 @@ class Litterbox : public Component {
   const char *cat_error() const { return this->cat_error_; }
   /** The box was scooped and it went unnoticed: zero here, waste and visits to 0. */
   void reset_clean();
-  void reset_deep_clean();
-  /** Two steps, each waiting up to 10 s for the scale to be still. */
+  /** The litter was changed then; 0 = now. */
+  void reset_deep_clean(time_t at = 0);
+  /**
+   * Two steps. Each averages 5 s of readings, and waits up to 15 s for 5 that
+   * are steady. A refused second step can be repeated: the zero of the first is
+   * kept for 15 minutes, unless that is what was wrong.
+   */
   void calibrate_tare();
   void calibrate_weight(float known_kg);
   /** The next of the two, with the Calibration Known Weight setting. */
   void calibrate_next();
-  bool calibration_tared() const { return this->calibration_tare_new_ != 0.0f; }
+  /** Whether one of the steps is being weighed. */
+  bool calibrating() const { return this->step_ != Step::NONE; }
+  /** "taring", "tared" (the known weight can go on), "weighing", or null. */
+  const char *calibration_state() const;
+  /** What was wrong with the last step, once it is over; empty if nothing was. */
+  const char *calibration_error() const { return this->calibration_error_; }
+  bool calibration_tared() const { return !std::isnan(this->calibration_tare_new_); }
+
+  /** Puts what has changed into flash now, not within a minute. */
+  void save_now() { this->write_(); }
+
+  // The settings, to read or change().
+  Setting *empty_box_weight() const { return this->empty_box_weight_; }
+  Setting *full_litter_weight() const { return this->full_litter_weight_; }
+  Setting *litter_change_interval() const { return this->litter_change_interval_; }
+  Setting *classification_threshold() const { return this->classification_threshold_; }
 
   LITTERBOX_ENTITY(sensor::Sensor, waste_weight)
   LITTERBOX_ENTITY(sensor::Sensor, visits_since_clean)
@@ -224,6 +330,7 @@ class Litterbox : public Component {
   LITTERBOX_TUNING(float, min_top_up_weight)
   LITTERBOX_TUNING(int, top_up_settle_time)
   LITTERBOX_TUNING(float, wobble_threshold)
+  LITTERBOX_TUNING(float, calibration_noise)
 
  protected:
   // One reading, in this order.
@@ -244,10 +351,18 @@ class Litterbox : public Component {
   BlobConfig blob_config_() const;
 
   void tare_here_();
+  void load_totals_();
+  void restore_totals_();
+  void judge_totals_();
+  void load_last_visit_();
+  void missed_visit_();
+  void date_last_visit_();
   void configure_box_();
-  void stamp_deep_clean_();
+  void stamp_deep_clean_(time_t at = 0);
   void roll_daily_counters_();
-  void calibration_step_();
+  const char *calibration_step_(bool &zero_spoilt);
+  void poll_calibration_();
+  void set_calibration_zero_(const AveragedReading::Result &reading);
   void vibration_edge_(Edge edge);
   void activity_edge_(Edge edge);
   void set_cat_detected_(bool on);
@@ -270,6 +385,7 @@ class Litterbox : public Component {
   void publish_cats_();
   void publish_minutely_();
   void save_();
+  void write_();
 
   sensor::Sensor *scale_{nullptr};
   time::RealTimeClock *clock_{nullptr};
@@ -298,7 +414,9 @@ class Litterbox : public Component {
   // is counted already; the next event only adds waste.
   bool continues_{false};
 
-  // Unknown after a power cut: the box may have been cleaned meanwhile.
+  bool weighed_{false};      // by judge_totals_, since this start
+  bool in_at_start_{false};  // something as heavy as a cat was, before that
+  // Unknown after a power cut, until then.
   float waste_g_{NAN}, visits_{NAN}, litter_kg_{NAN};
 
   // The cats as asked for; the ones in use follow between visits.
@@ -313,10 +431,19 @@ class Litterbox : public Component {
   enum class Step : uint8_t { NONE, TARE, WEIGHT } step_{Step::NONE};
   uint32_t step_ms_{0};
   float step_known_kg_{0};
-  float calibration_tare_new_{0};  // counts, until the second step
+  AveragedReading averaged_;
+  float calibration_tare_new_{NAN};  // counts, until the second step
+  float calibration_tare_spread_{0};
+  const char *calibration_error_{""};
+
+  VisitSummary visit_summary_;
+  MaintenanceSummary maintenance_summary_;
+  uint32_t summary_visit_ms_{0}, summary_maintenance_ms_{0};  // when, for those not dated yet
 
   Kept<std::array<CatName, MAX_CATS>> cat_names_{0x0ca75001};
-  Kept<Carried> carried_{0x0ca75002};
+  Kept<Totals> totals_{0x0ca75003};
+  Kept<LastVisit> last_visit_{0x0ca75004};
+  uint32_t visit_ms_{0}, missed_ms_{0};  // when, for those not dated yet; 0 if before this start
   Kept<std::array<float, MAX_CATS>> cat_weights_{0x1c784294};  // kg
   Kept<std::array<int, MAX_CATS>> daily_visits_{0x9bc0313c};
   Kept<std::array<int, MAX_CATS>> daily_pees_{0x3757c16d};
@@ -326,6 +453,9 @@ class Litterbox : public Component {
   Kept<int> wobble_clean_run_{0x64c8fcb5};
   Kept<time_t> litter_changed_{0x88367f4d};
   Kept<float> tare_{0x4689a7c0};            // kg, set at the end of an event
+  // kg above the tare that a start already found. The next event of 10 s or more
+  // counts it as waste.
+  Kept<float> found_{0x0ca75005};
   Kept<float> auto_tare_{0x69e7936a};       // kg, follows the idle scale
   Kept<time_t> calibrated_at_{0x57e0ee1e};
   Kept<float> calibration_tare_{0xacd3505d};              // counts

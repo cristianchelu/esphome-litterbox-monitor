@@ -1,7 +1,8 @@
 # MQTT topics
 
-**Draft.** The firmware only does `status` and `visit/last` so far. The rest is
-a proposal, open to changes until it is built.
+**Draft**, open to changes. The firmware does all of it for a box on mains power.
+Not built yet: `asleep` and the rest of what a battery box does, and announcing
+itself to [Home Assistant](#home-assistant).
 
 It is what a litter box says and takes over MQTT, whatever its board, scale or
 power. It is meant for [Pet Assistant](https://github.com/cristianchelu/cat-health),
@@ -27,7 +28,7 @@ box, and can't be `hub`, which Pet Assistant keeps for itself.
 
 Two rules hold everywhere:
 
-- **Unknown is `null`, never `0`.** After a power cut the box doesn't know how
+- **Unknown is `null`, never `0`.** After a power cut the box may not know how
   much waste is in it, and says so.
 - **Skip what you don't recognise.** Fields and topics get added. One that is
   here never changes its meaning or its unit.
@@ -196,6 +197,7 @@ records already made keep the name they have.
 - **`scoop`**: refused if a cat has been in since `at`, as zeroing the box then
   would lose that visit's waste.
 - **`deep_clean`**: ignored if the box already knows of a later one.
+- Both are refused if `at` is more than 30 seconds ahead of the box's clock.
 
 Until its clock is set, the box can't judge `at`, so it leaves a `scoop` or a
 `deep_clean` waiting.
@@ -228,12 +230,14 @@ or any while its own clock isn't set.
 3. `calibrated_at` in `stats` is new, and `kg` in `live` should now show your
    weight. If not, start over.
 
-Each step waits up to 10 seconds for the scale to be still. If it never is,
-`result` says so and `calibration` goes back to `null`.
+Each step takes 5 seconds, and up to 15 if the scale isn't still. If it never is,
+`result` says so. `calibration` then goes back to `null`, or to `tared` if only
+the second step has to be repeated. It also goes back to `null` when no known
+weight comes for 15 minutes.
 
 ## Home Assistant
 
-The box announces itself to Home Assistant's MQTT integration, so there is
+**Not built yet.** The box announces itself to Home Assistant's MQTT integration, so there is
 nothing to set up per box. There is one retained message for the box,
 `homeassistant/device/<node>/config`, and one for each cat,
 `homeassistant/device/<node>_cat_<id>/config`, where `<id>` is the FNV-1a hash of
