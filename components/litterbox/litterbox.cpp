@@ -359,7 +359,7 @@ void Litterbox::end_event_() {
     // Not any event that isn't maintenance: a scoop too short to be seen as one
     // is what a late scoop is reported for. Without a verdict it may have been a cat.
     if (box.kind == BoxEventKind::NONE && long_enough &&
-        (cat_event || visit == nullptr || end_kg > 0.005f)) {
+        (cat_event || continued || visit == nullptr || end_kg > 0.005f)) {
       this->last_visit_.value.at = UNDATED;
       this->visit_ms_ = millis();
       this->date_last_visit_();

@@ -321,6 +321,15 @@ static void test_a_still_cat_that_left_nothing() {
   b.at(LEVEL_G + 60, 60);
   NEAR(b.box.last_visit(), now() - 52, 2);
 }
+/** One it doesn't know, that left nothing: the timeout isn't when it left. */
+static void test_when_a_still_unknown_cat_left() {
+  Box b(ESP_RST_POWERON);
+  one_visit(b);
+  b.at(LEVEL_G + 60 + 3000, 5, 15);
+  b.at(LEVEL_G + 60 + 3000, 400, 3);
+  b.at(LEVEL_G + 60, 30);
+  NEAR(b.box.last_visit(), now() - 22, 2);
+}
 /** Longer than the box can look back on without a journal. */
 static void test_a_visit_without_a_verdict() {
   Box b(ESP_RST_POWERON);
@@ -403,6 +412,7 @@ static void test_no_flash_writes_at_rest() {
 
 int main() {
   const Test tests[] = {
+      T(when_a_still_unknown_cat_left),
       T(in_and_restarted_again), T(in_and_crashed),
       T(heavier_is_news_once), T(lighter_is_news_once), T(heavier_then_lighter_is_news_once), T(a_visit_after_it_started_lighter), T(crash_after_it_was_weighed),
       T(none_yet), T(when_it_ended), T(a_scoop_is_no_visit), T(when_a_still_cat_left), T(kept_after_an_update),

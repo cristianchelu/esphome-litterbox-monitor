@@ -169,7 +169,7 @@ left alone. Call these from a lambda, with the `id` of `litterbox:`.
 | `id(box).in_use()` | The same without the unsent visits. They are safe in flash and can wait for the next time |
 | `id(box).unsent_visits()` | How many of those there are |
 | `id(box).last_visit()` | When the last visit ended (Unix time), 0 if unknown. Kept across restarts. One by a cat it doesn't recognise counts only if something was left |
-| `id(box).cat_in_since(at)` | Whether a cat has been in since then, or may have been. After a restart, sleep or a power cut it is yes if the box weighs more than 20 g more or less, or a cat was in as it started |
+| `id(box).cat_in_since(at)` | Whether a cat has been in since then, or may have been. After a restart, sleep or a power cut it is yes if the box weighs more than 20 g more or less, or something of 0.9 kg or more was in as it started. A kitten under that can be missed |
 | `id(box).calibration()` | `zero_counts`, `counts_per_kg`, `at` (Unix time, 0 if unknown) and `valid()` |
 
 Before you pass on a scoop that is reported late, wait until the clock is set

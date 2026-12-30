@@ -171,7 +171,7 @@ class Litterbox : public Component {
   /**
    * Whether a cat has been in since `at`, or may have been: one can come and go
    * unseen while the box starts or has no power, so then it is yes unless the
-   * box weighs the same and none was in as it started. A scoop reported late is
+   * box weighs the same and nothing over 0.9 kg was in as it started. A scoop reported late is
    * only right if not, as reset_clean() would lose that visit's waste. Ask once
    * the clock is set.
    */
