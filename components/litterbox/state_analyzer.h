@@ -383,7 +383,9 @@ class StateAnalyzer {
     if (session_active_ && index - session_start_ > MAX_SESSION) return;
 
     current_weight_g_ = weight;
-    current_sample_ = index;
+    // The reading judged now is the one before.
+    current_sample_ = index > 0 ? index - 1 : 0;
+    weight = without_glitch_(weight);
     window_.push(weight);
     weight_hist_.push(weight);
     float mean1s = window_.mean();
@@ -546,6 +548,8 @@ class StateAnalyzer {
     stable_cnt_ = 0;
     tx_count_ = 0;
     waste_weight_ = 0.0f;
+    prev1_ = NAN;
+    prev2_ = NAN;
     for (int i = 0; i < SA_MAX_CATS; i++) cat_presence_[i] = 0;
   }
 
@@ -577,6 +581,9 @@ class StateAnalyzer {
   /** At 10 Hz, 36000 samples = 1 h — matches SA_MAX_SAMPLES. */
   static constexpr int MAX_SESSION = 60 * 60 * HZ;
   static constexpr int WINDOW = 10;
+  /** A reading this far (g) from the mean of its neighbours is wrong, if they agree this closely. */
+  static constexpr float GLITCH_G = 250.0f;
+  static constexpr float GLITCH_PAIR_G = 40.0f;
 
   AnalyzerState state_ = AnalyzerState::EMPTY;
   float known_g_[SA_MAX_CATS] = {};
@@ -601,6 +608,8 @@ class StateAnalyzer {
   float best_elim_weight_ = 0.0f;
   int best_elim_dur_ = 0;
   float current_weight_g_ = 0.0f;
+  float prev1_ = NAN;  // the last two readings as they came, for without_glitch_()
+  float prev2_ = NAN;
   WeightBuffer *wbuf_ = nullptr;
   StateTransition txs_[SA_MAX_TRANSITIONS];
   int tx_count_ = 0;
@@ -611,6 +620,25 @@ class StateAnalyzer {
    * (sequential; never live at the same time). Keeps ~4 KiB off the stack.
    */
   StatePeriod period_scratch_[SA_MAX_PERIODS] = {};
+
+  /**
+   * The reading before this one, or its neighbours' mean if it was a single
+   * wrong one from the HX711, below the spike filter. One of those makes a
+   * still cat look restless for a second. It is known only by the reading
+   * after it, so everything is judged one sample (100 ms) late.
+   *
+   * Not a median of three: that makes a twitching cat look still.
+   */
+  float without_glitch_(float g) {
+    float out = std::isnan(prev1_) ? g : prev1_;
+    if (!std::isnan(prev2_) && std::abs(g - prev2_) <= GLITCH_PAIR_G) {
+      float mean = 0.5f * (g + prev2_);
+      if (std::abs(prev1_ - mean) > GLITCH_G) out = mean;
+    }
+    prev2_ = prev1_;
+    prev1_ = g;
+    return out;
+  }
 
   float entry_threshold() const {
     float min_known = num_known_ > 0 ? known_g_[0] : 0.0f;
