@@ -46,6 +46,13 @@ counts start over at midnight in the configured timezone.
 | **Base Stability** | | *Experimental.* Reports a problem when recent visits wobbled in a way a cat can't cause, such as with debris under the board. Visits are still recorded as usual. See [Base stability](BOX_TRACKING.md#base-stability). |
 | **Calibration Last Performed** | | When the scale was last calibrated. |
 
+Visits since clean, Waste Weight and Litter Remaining survive an update, a crash
+or sleep, unless the box is then more than `min_clean_event_weight` (20 g)
+lighter: it may have been scooped unseen. After a power cut, or a restart or
+sleep (not a crash) with the box off the board, they come back only if it still
+weighs the same, to within that much. Otherwise they stay unknown until it is cleaned or
+you press **Reset Clean**.
+
 ## Settings
 
 All of these are kept across reboots.
