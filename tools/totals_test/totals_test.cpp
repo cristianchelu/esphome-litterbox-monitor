@@ -144,7 +144,9 @@ static void test_washed_box_put_back_woke_it() {
   unknown(b);
   b.at(3500, 3, 300);
   b.at(LEVEL_G, 60);
-  unknown(b);
+  UNKNOWN(b.waste.state);
+  UNKNOWN(b.visits.state);
+  NEAR(b.litter.state, 3.5, 0.01);  // the refill it did see
 }
 static void test_scooped_off_the_board_across_a_restart() {
   a_day_in_use();
@@ -158,6 +160,22 @@ static void test_scooped_off_the_board_across_a_restart() {
   has_totals(b, 90, 2);
 }
 
+static void put_back_after_sleep(float g, float waste) {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 20);
+    b.at(800, 3, 300);
+    b.at(0, 60);
+    b.shut_down();
+  }
+  Box b(ESP_RST_DEEPSLEEP);
+  b.at(g, 60);
+  if (std::isnan(waste)) return unknown(b);
+  has_totals(b, waste, 2 + 1);  // lifting it off counts as a visit
+}
+static void test_put_back_washed_and_fuller() { put_back_after_sleep(LEVEL_G + 200, NAN); }
+static void test_put_back_as_it_was() { put_back_after_sleep(LEVEL_G + 90, 90); }
 /** Only the start is judged like that: from then on the box sees what happens. */
 static void test_lighter_later_on_is_no_reason_to_doubt() {
   a_day_in_use();
@@ -168,34 +186,60 @@ static void test_lighter_later_on_is_no_reason_to_doubt() {
   NEAR(b.waste.state, 90, 3);
 }
 
+/** The next event is judged from the new level, or a visit that leaves less than went looks like a scoop. */
+static void test_a_visit_after_it_started_lighter() {
+  a_day_in_use();
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 60, 30);
+  unknown(b);
+  b.at(LEVEL_G + 2000, 40, 15);  // a cat it doesn't know
+  b.at(LEVEL_G + 65, 30);
+  unknown(b);
+  NEAR(b.maintenance.fired.size(), 0, 0);
+}
+/** With a cat on it, that would tare the cat. */
+static void test_a_still_cat_in_after_a_power_cut() {
+  a_day_in_use();
+  power_cut();
+  Box b(ESP_RST_POWERON);
+  b.at(LEVEL_G + CAT_G, 5, 15);
+  b.at(LEVEL_G + CAT_G, 130, 3);
+  NEAR(b.other[8].state, CAT_G / 1000 - 0.09, 0.02);
+}
+
 // ---- Power gone in the middle of a write ----
 
-/** What comes back may be unknown, but never what was before. */
-static void test_power_gone_between_two_values() {
+/** What comes back may be unknown, but never what was before. `drift_g` is saved ahead of the visit. */
+static void power_gone_between_two_values(float drift_g) {
   a_day_in_use();
   const auto before = fake_flash.flash;
   int known = 0;
   for (int n = 0; n < 16; n++) {
+    float end;
     fake_flash.flash = before;
     fake_flash.lose_ram();
     {
       Box b(ESP_RST_SW);
-      b.at(LEVEL_G + 90, 65);  // all in one minute, between two syncs
-      b.at(LEVEL_G + 390, 0.5);
-      b.at(LEVEL_G + 93, 9);  // moves the tare, so that is saved first
+      b.at(LEVEL_G + 90, 65);  // so that ESPHome's own write stays out of the visit
+      float g = LEVEL_G + 90;
+      for (; g > LEVEL_G + 90 - drift_g; g -= 3) b.at(g, 5);
+      fake_flash.sync();
+      b.at(g, 5);  // saved, not written yet
       fake_flash.power_for = n;
       b.at(LEVEL_G + CAT_G, 20, 15);
-      b.at(LEVEL_G + 133, 30);
+      b.at(end = g + 40, 30);
     }
     power_cut();
     Box b(ESP_RST_POWERON);
-    b.at(LEVEL_G + 133, 30);
+    b.at(end, 30);
     if (std::isnan(b.waste.state)) continue;
     has_totals(b, 130, 3);
     known++;
   }
   NEAR(known > 0, true, 0);
 }
+static void test_power_gone_between_two_values() { power_gone_between_two_values(0); }
+static void test_power_gone_between_two_values_after_a_drift() { power_gone_between_two_values(36); }
 
 // ---- After a power cut ----
 
@@ -353,6 +397,66 @@ static void test_deep_clean_before_it_looked() {
   has_totals(b, 0, 0);
 }
 
+/** Heavier at one start is still there at the next: only what changed since then counts. */
+static void test_heavier_before_a_power_cut() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 130, 30);
+    b.shut_down();
+  }
+  auto b = back_at(LEVEL_G + 130);
+  has_totals(*b, 90, 2);
+  b->visit(LEVEL_G + 130, 30);
+  has_totals(*b, 160, 3);
+}
+static void test_scooped_after_it_started_heavier() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 130, 30);
+    b.shut_down();
+  }
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 95, 30);
+  unknown(b);
+}
+static void test_crash_with_a_still_cat_in() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + CAT_G, 5, 15);
+    b.at(LEVEL_G + CAT_G, 130, 3);
+  }
+  Box b(ESP_RST_PANIC);
+  b.at(LEVEL_G + 130, 30);
+  has_totals(b, 90, 2);
+}
+static void test_heavier_then_a_visit_then_a_restart() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 130, 30);
+    b.visit(LEVEL_G + 130, 30);
+    b.shut_down();
+  }
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 160, 30);
+  has_totals(b, 160, 3);
+}
+static void test_heavier_then_reset_clean_then_a_restart() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 130, 30);
+    b.box.reset_clean();
+    b.shut_down();
+  }
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 130, 30);
+  has_totals(b, 0, 0);
+}
+
 // ---- The rest ----
 
 static void test_new_box_knows_nothing() {
@@ -395,11 +499,14 @@ static void test_no_flash_writes_at_rest() {
 
 int main() {
   const Test tests[] = {
+      T(put_back_washed_and_fuller), T(put_back_as_it_was),
+      T(heavier_before_a_power_cut), T(scooped_after_it_started_heavier), T(crash_with_a_still_cat_in), T(heavier_then_a_visit_then_a_restart), T(heavier_then_reset_clean_then_a_restart),
+      T(a_visit_after_it_started_lighter), T(a_still_cat_in_after_a_power_cut),
       T(kept_after_an_update), T(kept_after_a_crash), T(kept_after_a_hang), T(kept_after_deep_sleep),
       T(kept_after_any_crash), T(kept_after_a_restart_with_the_cat_in), T(crash_after_a_visit),
       T(crash_after_a_scoop), T(crash_after_reset_clean), T(scooped_while_it_restarted), T(scooping_woke_it),
       T(washed_box_put_back_woke_it), T(scooped_off_the_board_across_a_restart), T(lighter_later_on_is_no_reason_to_doubt),
-      T(power_cut_after_a_slow_drift), T(power_gone_between_two_values),
+      T(power_cut_after_a_slow_drift), T(power_gone_between_two_values), T(power_gone_between_two_values_after_a_drift),
       T(reset_clean_without_a_reading), T(visits_add_up_after_a_restart), T(a_visit_just_before_sleep_is_kept), T(power_cut_same_weight),
       T(power_cut_a_little_lighter), T(brownout_is_a_power_cut), T(power_cut_lighter), T(power_cut_heavier),
       T(power_cut_with_the_cat_in), T(unknown_stays_unknown), T(known_again_after_a_clean),

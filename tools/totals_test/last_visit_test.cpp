@@ -228,6 +228,60 @@ static void test_weighed_before_the_clock_is_set() {
   NEAR(b.box.cat_in_since(start + 30), false, 0);
 }
 
+/** What one start found is no news to the next. */
+static void not_sure_only_once(float g) {
+  {
+    Box b(ESP_RST_SW);
+    b.at(g, 30);
+    b.shut_down();
+  }
+  fake_ms += 3600 * 1000;
+  for (int i = 0; i < 2; i++) {
+    Box b(ESP_RST_DEEPSLEEP);
+    const time_t start = now();
+    b.at(g, 30);
+    NEAR(b.box.cat_in_since(start - 1800), false, 0);
+    b.shut_down();
+  }
+}
+static void test_heavier_is_news_once() {
+  one_visit_then(nothing);
+  not_sure_only_once(LEVEL_G + 100);
+}
+static void test_lighter_is_news_once() {
+  one_visit_then(nothing);
+  not_sure_only_once(LEVEL_G + 30);
+}
+static void test_heavier_then_lighter_is_news_once() {
+  one_visit_then([] {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 100, 30);
+    b.shut_down();
+  });
+  not_sure_only_once(LEVEL_G + 30);
+}
+static void test_a_visit_after_it_started_lighter() {
+  one_visit_then(nothing);
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 20, 60);
+  const time_t at = now();
+  b.at(LEVEL_G + 2000, 40, 15);  // a cat it doesn't know
+  b.at(LEVEL_G + 50, 30);
+  NEAR(b.box.cat_in_since(at), true, 0);
+}
+static void test_crash_after_it_was_weighed() {
+  const time_t ended = one_visit_then(nothing);
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 60 + CAT_G, 20, 15);
+    b.at(LEVEL_G + 65, 12);
+    NEAR(b.box.in_use(), false, 0);
+  }
+  Box b(ESP_RST_PANIC);
+  b.at(LEVEL_G + 65, 30);
+  NEAR(b.box.cat_in_since(ended + 30), true, 0);
+}
+
 // ---- What is a visit ----
 
 static void test_a_top_up_is_no_visit() {
@@ -335,6 +389,7 @@ static void test_no_flash_writes_at_rest() {
 
 int main() {
   const Test tests[] = {
+      T(heavier_is_news_once), T(lighter_is_news_once), T(heavier_then_lighter_is_news_once), T(a_visit_after_it_started_lighter), T(crash_after_it_was_weighed),
       T(none_yet), T(when_it_ended), T(a_scoop_is_no_visit), T(when_a_still_cat_left), T(kept_after_an_update),
       T(kept_after_deep_sleep), T(power_cut_same_weight), T(power_cut_other_weight),
       T(dated_once_the_clock_is_set), T(undated_before_a_restart),
