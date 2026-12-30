@@ -314,7 +314,7 @@ class Litterbox : public Component {
   float calibration_tare_new_{0};  // counts, until the second step
 
   Kept<std::array<CatName, MAX_CATS>> cat_names_{0x0ca75001};
-  Kept<Totals> totals_{0x0ca75002};
+  Kept<Totals> totals_{0x0ca75003};
   Kept<std::array<float, MAX_CATS>> cat_weights_{0x1c784294};  // kg
   Kept<std::array<int, MAX_CATS>> daily_visits_{0x9bc0313c};
   Kept<std::array<int, MAX_CATS>> daily_pees_{0x3757c16d};

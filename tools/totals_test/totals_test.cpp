@@ -327,6 +327,12 @@ static void test_new_box_knows_nothing() {
   b.at(LEVEL_G, 30);
   unknown(b);
 }
+/** Builds before this kept something else, all zeros by then, under a key of its own. */
+static void test_what_older_builds_kept_is_not_read() {
+  fake_flash.written[1944399030U ^ 0x0ca75002] = std::vector<uint8_t>(16, 0);
+  Box b(ESP_RST_SW);
+  unknown(b);
+}
 static void test_adding_a_cat_keeps_them() {
   a_day_in_use();
   [[maybe_unused]] bool restarted = false;
@@ -348,10 +354,10 @@ static void test_no_flash_writes_at_rest() {
   a_day_in_use();
   Box b(ESP_RST_SW);
   b.at(LEVEL_G + 90, 30);
-  const auto before = fake_flash.written[1944399030U ^ 0x0ca75002];
+  const auto before = fake_flash.written[1944399030U ^ 0x0ca75003];
   NEAR(before.empty(), false, 0);
   b.at(LEVEL_G + 91, 120);
-  NEAR(fake_flash.written[1944399030U ^ 0x0ca75002] == before, true, 0);
+  NEAR(fake_flash.written[1944399030U ^ 0x0ca75003] == before, true, 0);
 }
 
 int main(int argc, char **argv) {
@@ -362,7 +368,7 @@ int main(int argc, char **argv) {
       T(power_cut_a_little_lighter), T(brownout_is_a_power_cut), T(power_cut_lighter), T(power_cut_heavier),
       T(power_cut_with_the_cat_in), T(unknown_stays_unknown), T(known_again_after_a_clean),
       T(restart_before_it_looked), T(crash_before_it_looked), T(two_power_cuts_same_weight),
-      T(clean_before_it_looked), T(scale_answers_late), T(box_away_then_back), T(deep_clean_before_it_looked), T(new_box_knows_nothing),
+      T(clean_before_it_looked), T(scale_answers_late), T(box_away_then_back), T(deep_clean_before_it_looked), T(new_box_knows_nothing), T(what_older_builds_kept_is_not_read),
       T(adding_a_cat_keeps_them), T(no_flash_writes_at_rest),
   };
   int bad = 0;
