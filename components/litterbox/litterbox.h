@@ -344,6 +344,8 @@ class Litterbox : public Component {
   uint32_t step_ms_{0};
   float step_known_kg_{0};
   float calibration_tare_new_{0};  // counts, until the second step
+  std::array<float, 5> last_counts_{NAN, NAN, NAN, NAN, NAN};
+  uint8_t last_counts_at_{0};
 
   Kept<std::array<CatName, MAX_CATS>> cat_names_{0x0ca75001};
   Kept<Totals> totals_{0x0ca75003};

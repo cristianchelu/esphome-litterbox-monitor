@@ -184,6 +184,29 @@ static void test_the_same_reading_twice_calibrates_nothing() {
   NEAR(b.box.calibration().counts_per_kg, 1, 0);
   IS(b.box.in_use(), false);
 }
+/** No two readings of a real scale are the same. */
+static void test_noise_alone_calibrates_nothing() {
+  for (float moved : {0.5f, -0.5f, 3.0f}) {
+    Box b(ESP_RST_POWERON);
+    settle(b, 5000);
+    b.box.calibrate_tare();
+    b.at(5000 + moved, 5, 1);
+    b.box.calibrate_weight(1.0f);
+    IS(b.box.calibration().valid(), false);
+    NEAR(b.box.calibration().counts_per_kg, 1, 0);
+  }
+}
+/** Counts as they come from the chip, too many to be a weight yet, and a light known weight. */
+static void test_a_new_scale_calibrates() {
+  Box b(ESP_RST_POWERON);
+  constexpr float G = 1000 * 100;  // 100 counts a gram
+  b.at(3e8f, 10, 2 * G);
+  b.box.calibrate_tare();
+  b.at(3e8f + 200 * G, 5, 2 * G);
+  b.box.calibrate_weight(0.2f);
+  IS(b.box.calibration().valid(), true);
+  NEAR(b.box.calibration().counts_per_kg, 100000, 3000);
+}
 /** An older build could keep one like that. */
 static void test_a_kept_calibration_that_is_no_number_is_not_valid() {
   for (float bad : {NAN, INFINITY, 0.0f}) IS((Calibration{5, bad, 0}).valid(), false);
@@ -197,7 +220,8 @@ int main() {
       T(busy_for_a_whole_visit), T(busy_under_a_cat_that_lies_still), T(busy_when_it_starts_with_a_cat_in),
       T(busy_while_calibrating), T(busy_until_a_new_cat_is_in), T(busy_until_the_visit_is_sent),
       T(visit_unsent_before_a_restart_keeps_it_busy), T(no_calibration_yet), T(calibration_can_be_read),
-      T(a_silent_scale_calibrates_nothing), T(the_same_reading_twice_calibrates_nothing),
+      T(a_silent_scale_calibrates_nothing), T(the_same_reading_twice_calibrates_nothing), T(noise_alone_calibrates_nothing),
+      T(a_new_scale_calibrates),
       T(a_kept_calibration_that_is_no_number_is_not_valid),
   };
   return run_tests(tests);

@@ -184,6 +184,8 @@ void Litterbox::write_() {
 // One reading
 
 void Litterbox::on_counts_(float counts) {
+  this->last_counts_[this->last_counts_at_] = counts;
+  this->last_counts_at_ = (this->last_counts_at_ + 1) % this->last_counts_.size();
   // Whatever ran out before this reading did so without it.
   this->vibration_edge_(this->vibrating_.poll(millis()));
   this->cat_on_.poll(millis());
@@ -818,8 +820,8 @@ void Litterbox::calibration_step_() {
     return;
   }
   const float counts = this->scale_->state;
-  if (!std::isfinite(counts) || (step == Step::WEIGHT && counts == this->calibration_tare_new_)) {
-    ESP_LOGE(TAG, "Calibration: %s. Try again.", std::isfinite(counts) ? "the weight made no difference" : "no reading");
+  if (!std::isfinite(counts)) {
+    ESP_LOGE(TAG, "Calibration: no reading. Try again.");
     if (step == Step::WEIGHT) this->calibration_tare_new_ = 0;
     return;
   }
@@ -828,7 +830,16 @@ void Litterbox::calibration_step_() {
     ESP_LOGI(TAG, "Calibration: now put the known weight on");
     return;
   }
-  this->calibration_coefficient_.value = (counts - this->calibration_tare_new_) / this->step_known_kg_;
+  const float per_kg = (counts - this->calibration_tare_new_) / this->step_known_kg_;
+  // By this calibration the scale has to be still right now. If only noise tells
+  // the two readings apart, that noise would be about the known weight.
+  const auto [least, most] = std::minmax_element(this->last_counts_.begin(), this->last_counts_.end());
+  if (per_kg == 0.0f || !((*most - *least) / fabsf(per_kg) < this->vibration_threshold_)) {
+    ESP_LOGE(TAG, "Calibration: the weight made no clear difference, or isn't still yet. Try again.");
+    this->calibration_tare_new_ = 0;
+    return;
+  }
+  this->calibration_coefficient_.value = per_kg;
   this->calibration_tare_.value = this->calibration_tare_new_;
   this->calibration_tare_new_ = 0;
   const auto now = this->clock_->now();
