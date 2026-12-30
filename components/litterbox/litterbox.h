@@ -326,7 +326,8 @@ class Litterbox : public Component {
   Kept<int> wobble_clean_run_{0x64c8fcb5};
   Kept<time_t> litter_changed_{0x88367f4d};
   Kept<float> tare_{0x4689a7c0};            // kg, set at the end of an event
-  // kg above the tare that a start already found. The next event counts it as waste.
+  // kg above the tare that a start already found. The next event of 10 s or more
+  // counts it as waste.
   Kept<float> found_{0x0ca75005};
   Kept<float> auto_tare_{0x69e7936a};       // kg, follows the idle scale
   Kept<time_t> calibrated_at_{0x57e0ee1e};
