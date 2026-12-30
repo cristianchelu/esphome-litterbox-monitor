@@ -54,6 +54,7 @@ void Litterbox::setup() {
   this->litter_changed_.load();
   this->tare_.load();
   this->auto_tare_.load();
+  this->found_.load();
   this->calibrated_at_.load();
   this->calibration_tare_.load();
   this->calibration_coefficient_.load();
@@ -71,16 +72,7 @@ void Litterbox::setup() {
   this->occupancy_->publish_state(false);
   this->base_stability_->publish_state(this->wobble_level_.value >= WobbleMeter::FULL);
   this->publish_cats_();
-  if (this->carried_.load() && this->carried_.value.valid) {
-    const Carried carried = this->carried_.value;
-    if (!std::isnan(carried.waste_g)) this->set_waste_(carried.waste_g);
-    if (!std::isnan(carried.visits)) this->set_visits_(carried.visits);
-    if (!std::isnan(carried.litter_kg)) this->set_litter_(carried.litter_kg);
-    // Good for one restart: the next one may be a power cut.
-    this->carried_.value = {};
-    this->carried_.save();
-    global_preferences->sync();
-  }
+  this->load_totals_();
   this->publish_minutely_();
 
   // The journal's own task is the only thing that ever hands out a record.
@@ -133,6 +125,13 @@ void Litterbox::loop() {
     this->restart_();
 }
 
+bool Litterbox::in_use() const {
+  // Activity counts by itself: a cat that is in when the box starts opens no
+  // event. Unknown for the first few seconds, until the scale has been looked at.
+  return this->open_ || !this->active_.known() || this->active_.on() || this->step_ != Step::NONE ||
+         this->calibration_tared() || this->cats_wanted_ || this->restart_wanted_;
+}
+
 void Litterbox::dump_config() {
   ESP_LOGCONFIG(TAG, "Litter box: calibration %.2f counts/kg, zero at %.0f counts",
                 this->calibration_coefficient_.value, this->calibration_tare_.value);
@@ -143,6 +142,12 @@ void Litterbox::dump_config() {
 }
 
 void Litterbox::save_() {
+  // Before the tare: a new tare with the old waste would look like nothing
+  // happened. ESPHome writes in the order things were first saved since its last
+  // write, so whatever moves the tare must also write_() at once.
+  if (!this->totals_.value.in_doubt)
+    this->totals_.value = {this->waste_g_, this->visits_, this->litter_kg_};
+  this->totals_.save();
   this->cat_names_.save();
   this->cat_weights_.save();
   this->daily_visits_.save();
@@ -154,15 +159,33 @@ void Litterbox::save_() {
   this->litter_changed_.save();
   this->tare_.save();
   this->auto_tare_.save();
+  this->found_.save();
   this->calibrated_at_.save();
   this->calibration_tare_.save();
   this->calibration_coefficient_.save();
+}
+
+/** With the box off the board, what comes back may be another filling: as after a power cut. */
+void Litterbox::on_shutdown() {
+  this->save_();
+  if (!get_box_monitor().absent()) return;
+  this->totals_.value.in_doubt = 1;
+  this->totals_.save();
+}
+
+/** Into flash now: a crash loses what waits there for ESPHome's next write, up to a minute. */
+void Litterbox::write_() {
+  global_preferences->sync();  // what was waiting would go first, see save_
+  this->save_();
+  global_preferences->sync();
 }
 
 // ---------------------------------------------------------------------------
 // One reading
 
 void Litterbox::on_counts_(float counts) {
+  this->last_counts_[this->last_counts_at_] = counts;
+  this->last_counts_at_ = (this->last_counts_at_ + 1) % this->last_counts_.size();
   // Whatever ran out before this reading did so without it.
   this->vibration_edge_(this->vibrating_.poll(millis()));
   this->cat_on_.poll(millis());
@@ -234,7 +257,10 @@ void Litterbox::on_level_(float kg) {
   this->set_cat_detected_(known_cat);
 
   // Follow the idle scale: temperature, drying litter.
-  if (fabsf(this->tared_kg_) < 0.005f && !this->active_.on()) this->auto_tare_.value += this->tared_kg_;
+  if (fabsf(this->tared_kg_) < 0.005f && !this->active_.on()) {
+    this->auto_tare_.value += this->tared_kg_;
+    if (this->weighed_) this->found_.value = 0;  // before that, judge_totals_ needs it
+  }
 
   this->vibration_edge_(this->vibrating_.set(!(fabsf(kg - this->last_raw_kg_) < this->vibration_threshold_), millis()));
   this->last_raw_kg_ = kg;
@@ -289,6 +315,7 @@ void Litterbox::begin_event_() {
  * last, if at all.
  */
 void Litterbox::end_event_() {
+  this->judge_totals_();
   this->cancel_timeout("event_timeout");
   if (this->open_) {
     this->open_ = false;
@@ -341,6 +368,7 @@ void Litterbox::end_event_() {
     } else {
       this->tare_.value = this->raw_kg_ - zero_kg;
       this->auto_tare_.value = 0;
+      this->found_.value = 0;
       this->continues_ = false;
     }
 
@@ -360,6 +388,7 @@ void Litterbox::end_event_() {
     end.project = ESPHOME_PROJECT_NAME;
     end.version = ESPHOME_PROJECT_VERSION;
     this->journal_(end, cfg);
+    this->write_();
   }
   // Closed by the timeout or by settled litter: the scale is still busy.
   if (this->active_.on()) this->begin_event_();
@@ -506,6 +535,60 @@ BlobConfig Litterbox::blob_config_() const {
 }
 
 // ---------------------------------------------------------------------------
+// Waste, visits and litter across a restart
+
+void Litterbox::load_totals_() {
+  if (!this->totals_.load()) return;
+  if (came_straight_back(esp_reset_reason()) && !this->totals_.value.in_doubt) return this->restore_totals_();
+  this->totals_.value.in_doubt = 1;
+  this->totals_.save();
+  global_preferences->sync();
+}
+
+void Litterbox::restore_totals_() {
+  const Totals kept = this->totals_.value;
+  if (!std::isnan(kept.waste_g)) this->set_waste_(kept.waste_g);
+  if (!std::isnan(kept.visits)) this->set_visits_(kept.visits);
+  if (!std::isnan(kept.litter_kg)) this->set_litter_(kept.litter_kg);
+}
+
+/**
+ * Once after every start, when the scale is quiet and before the tare moves:
+ * whatever went on as the box started opened no event. Lighter is unknown, not
+ * a scoop: the level can sink that much by itself. Heavier is unknown only after
+ * a power cut; otherwise it is a visit's waste, and is added with the next
+ * event of 10 s or more.
+ */
+void Litterbox::judge_totals_() {
+  if (this->weighed_ || std::isnan(this->raw_kg_) || get_box_monitor().absent()) return;
+  this->weighed_ = true;
+  const bool in_doubt = this->totals_.value.in_doubt;
+  this->totals_.value.in_doubt = 0;
+  const float above_kg = this->raw_kg_ - this->tare_.value - this->auto_tare_.value;
+  const float moved_g = (above_kg - this->found_.value) * 1000.0f;
+  const bool same = fabsf(moved_g) <= -this->min_clean_event_weight_;
+  const bool known = same || (moved_g > 0 && !in_doubt);
+  ESP_LOGI(TAG, "Box %+.0f g since before the start: waste, visits and litter %s", moved_g,
+           known ? "are as before" : "unknown until it is cleaned");
+  if (!known) {
+    this->set_waste_(NAN);
+    this->set_visits_(NAN);
+    this->set_litter_(NAN);
+    // What comes next is judged from here. With something on it, the event does that.
+    if (!this->open_ && !this->active_.on()) {
+      this->tare_.value = this->raw_kg_;
+      this->auto_tare_.value = 0;
+      this->found_.value = 0;
+    }
+  } else if (in_doubt) {
+    this->restore_totals_();
+  }
+  if (known && !same && !this->active_.on()) this->found_.value = above_kg;
+  this->publish_minutely_();
+  this->write_();
+}
+
+// ---------------------------------------------------------------------------
 // The cats
 
 /** Negative would make every reading match the cat; grams would make none. */
@@ -633,8 +716,6 @@ void Litterbox::apply_cats_() {
 
 void Litterbox::restart_() {
   ESP_LOGI(TAG, "Restarting to show the new cats");
-  this->carried_.value = {true, this->waste_g_, this->visits_, this->litter_kg_};
-  this->carried_.save();
   this->save_();
   App.safe_reboot();
 }
@@ -669,6 +750,10 @@ bool Litterbox::is_cat_sensor_(const sensor::Sensor *sensor) const {
 // What can be asked of it
 
 void Litterbox::reset_clean() {
+  if (std::isnan(this->raw_kg_)) {
+    ESP_LOGW(TAG, "Not reset: the scale hasn't given a weight yet");
+    return;
+  }
   this->cancel_timeout("event_timeout");
   this->open_ = false;
   // Nothing to record, but the entry must be let go or the next visit can't open one.
@@ -677,9 +762,13 @@ void Litterbox::reset_clean() {
   this->set_cat_detected_(false);
   this->tare_.value = this->raw_kg_;
   this->auto_tare_.value = 0;
+  this->found_.value = 0;
+  this->weighed_ = true;
+  this->totals_.value.in_doubt = 0;
   this->set_waste_(0);
   this->set_visits_(0);
   this->set_litter_(this->raw_kg_ - this->empty_box_weight_->state / 1000.0f);
+  this->write_();
 }
 
 void Litterbox::reset_deep_clean() { this->stamp_deep_clean_(); }
@@ -734,12 +823,26 @@ void Litterbox::calibration_step_() {
     return;
   }
   const float counts = this->scale_->state;
+  if (!std::isfinite(counts)) {
+    ESP_LOGE(TAG, "Calibration: no reading. Try again.");
+    if (step == Step::WEIGHT) this->calibration_tare_new_ = 0;
+    return;
+  }
   if (step == Step::TARE) {
     this->calibration_tare_new_ = counts;
     ESP_LOGI(TAG, "Calibration: now put the known weight on");
     return;
   }
-  this->calibration_coefficient_.value = (counts - this->calibration_tare_new_) / this->step_known_kg_;
+  const float per_kg = (counts - this->calibration_tare_new_) / this->step_known_kg_;
+  // By this calibration the scale has to be still right now. If only noise tells
+  // the two readings apart, that noise would be about the known weight.
+  const auto [least, most] = std::minmax_element(this->last_counts_.begin(), this->last_counts_.end());
+  if (per_kg == 0.0f || !((*most - *least) / fabsf(per_kg) < this->vibration_threshold_)) {
+    ESP_LOGE(TAG, "Calibration: the weight made no clear difference, or isn't still yet. Try again.");
+    this->calibration_tare_new_ = 0;
+    return;
+  }
+  this->calibration_coefficient_.value = per_kg;
   this->calibration_tare_.value = this->calibration_tare_new_;
   this->calibration_tare_new_ = 0;
   const auto now = this->clock_->now();

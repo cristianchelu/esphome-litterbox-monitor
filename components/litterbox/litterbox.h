@@ -7,6 +7,7 @@
 // it and use the "For whoever is listening" and "What can be asked of it"
 // parts below. The analysis itself is in state_analyzer.h.
 #include <array>
+#include <cmath>
 #include <vector>
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
@@ -22,6 +23,7 @@
 #include "cat_sensor.h"
 #include "slow_flag.h"
 #include "state_analyzer.h"
+#include "totals.h"
 #include "visit_blob.h"
 #include "visit_store.h"
 #include "wobble_meter.h"
@@ -107,10 +109,14 @@ struct CatSensors {
   std::array<CatSensor *, 4> all() const { return {weight, daily_visits, daily_pees, daily_poops}; }
 };
 
-/** What a power cut makes unknown, but a restart of our own doesn't. */
-struct Carried {
-  bool valid;
-  float waste_g, visits, litter_kg;
+/** kg = (counts - zero_counts) / counts_per_kg. The zero follows the bare board's drift. */
+struct Calibration {
+  float zero_counts, counts_per_kg;
+  time_t at;  // 0 = never, or without a clock
+  bool valid() const {
+    return std::isfinite(this->zero_counts) && std::isfinite(this->counts_per_kg) && this->counts_per_kg != 0.0f &&
+           this->counts_per_kg != 1.0f;
+  }
 };
 
 class Litterbox : public Component {
@@ -118,7 +124,7 @@ class Litterbox : public Component {
   void setup() override;
   void loop() override;
   void dump_config() override;
-  void on_shutdown() override { this->save_(); }
+  void on_shutdown() override;
   // With the sensors: the scale is read while Wi-Fi is still connecting.
   float get_setup_priority() const override { return setup_priority::DATA; }
 
@@ -140,6 +146,25 @@ class Litterbox : public Component {
   void set_visit_sink(VisitStore::PublishFn sink) { this->visit_sink_ = std::move(sink); }
   /** The sink can take records again (the broker is back). */
   void send_visits() { get_visit_store().kick(); }
+  /** Finished, but not taken by the sink yet. */
+  int unsent_visits() const { return get_visit_store().pending(); }
+
+  /**
+   * Whether sleeping or restarting now would cut something short. Has no time
+   * limit: it stays true while the broker is away.
+   */
+  bool is_busy() const { return this->in_use() || this->unsent_visits() > 0; }
+  /**
+   * The same without the unsent visits, which are safe in flash. No time limit
+   * here either: a calibration left after its first step keeps it true, and so
+   * does something heavy left in the box that the scale never reads quite still.
+   * False while the box is off the board, once that is quiet.
+   */
+  bool in_use() const;
+
+  Calibration calibration() const {
+    return {this->calibration_tare_.value, this->calibration_coefficient_.value, this->calibrated_at_.value};
+  }
 
   /**
    * The cats, each in a place from 0 to MAX_CATS - 1 that it keeps until it is
@@ -244,6 +269,9 @@ class Litterbox : public Component {
   BlobConfig blob_config_() const;
 
   void tare_here_();
+  void load_totals_();
+  void restore_totals_();
+  void judge_totals_();
   void configure_box_();
   void stamp_deep_clean_();
   void roll_daily_counters_();
@@ -270,6 +298,7 @@ class Litterbox : public Component {
   void publish_cats_();
   void publish_minutely_();
   void save_();
+  void write_();
 
   sensor::Sensor *scale_{nullptr};
   time::RealTimeClock *clock_{nullptr};
@@ -298,7 +327,8 @@ class Litterbox : public Component {
   // is counted already; the next event only adds waste.
   bool continues_{false};
 
-  // Unknown after a power cut: the box may have been cleaned meanwhile.
+  bool weighed_{false};  // by judge_totals_, since this start
+  // Unknown after a power cut, until then.
   float waste_g_{NAN}, visits_{NAN}, litter_kg_{NAN};
 
   // The cats as asked for; the ones in use follow between visits.
@@ -314,9 +344,11 @@ class Litterbox : public Component {
   uint32_t step_ms_{0};
   float step_known_kg_{0};
   float calibration_tare_new_{0};  // counts, until the second step
+  std::array<float, 5> last_counts_{NAN, NAN, NAN, NAN, NAN};
+  uint8_t last_counts_at_{0};
 
   Kept<std::array<CatName, MAX_CATS>> cat_names_{0x0ca75001};
-  Kept<Carried> carried_{0x0ca75002};
+  Kept<Totals> totals_{0x0ca75003};
   Kept<std::array<float, MAX_CATS>> cat_weights_{0x1c784294};  // kg
   Kept<std::array<int, MAX_CATS>> daily_visits_{0x9bc0313c};
   Kept<std::array<int, MAX_CATS>> daily_pees_{0x3757c16d};
@@ -326,6 +358,9 @@ class Litterbox : public Component {
   Kept<int> wobble_clean_run_{0x64c8fcb5};
   Kept<time_t> litter_changed_{0x88367f4d};
   Kept<float> tare_{0x4689a7c0};            // kg, set at the end of an event
+  // kg above the tare that a start already found. The next event of 10 s or more
+  // counts it as waste.
+  Kept<float> found_{0x0ca75005};
   Kept<float> auto_tare_{0x69e7936a};       // kg, follows the idle scale
   Kept<time_t> calibrated_at_{0x57e0ee1e};
   Kept<float> calibration_tare_{0xacd3505d};              // counts
