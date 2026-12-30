@@ -141,8 +141,9 @@ void Litterbox::dump_config() {
 }
 
 void Litterbox::save_() {
-  // Before the tare: flash is written in this order, and a new tare with the old
-  // waste would look like nothing happened.
+  // Before the tare: a new tare with the old waste would look like nothing
+  // happened. ESPHome writes in the order things were first saved since its last
+  // write, so whatever moves the tare must also write_() at once.
   if (!this->totals_.value.in_doubt)
     this->totals_.value = {this->waste_g_, this->visits_, this->litter_kg_};
   this->totals_.save();
@@ -160,6 +161,12 @@ void Litterbox::save_() {
   this->calibrated_at_.save();
   this->calibration_tare_.save();
   this->calibration_coefficient_.save();
+}
+
+/** Into flash now: a crash loses what waits there for ESPHome's next write, up to a minute. */
+void Litterbox::write_() {
+  this->save_();
+  global_preferences->sync();
 }
 
 // ---------------------------------------------------------------------------
@@ -364,6 +371,7 @@ void Litterbox::end_event_() {
     end.project = ESPHOME_PROJECT_NAME;
     end.version = ESPHOME_PROJECT_VERSION;
     this->journal_(end, cfg);
+    this->write_();
   }
   // Closed by the timeout or by settled litter: the scale is still busy.
   if (this->active_.on()) this->begin_event_();
@@ -528,17 +536,28 @@ void Litterbox::restore_totals_() {
 }
 
 /**
- * After a power cut, once the scale is quiet and before the tare moves. Lighter
- * is unknown too, not a scoop: the level can sink that much by itself.
+ * Once after every start, when the scale is quiet and before the tare moves:
+ * whatever went on as the box started opened no event. Lighter is unknown, not
+ * a scoop: the level can sink that much by itself. Heavier is unknown only after
+ * a power cut; otherwise it is a visit's waste, and is added with the next one.
  */
 void Litterbox::judge_totals_() {
-  if (!this->totals_.value.in_doubt || std::isnan(this->raw_kg_) || get_box_monitor().absent()) return;
+  if (this->weighed_ || std::isnan(this->raw_kg_) || get_box_monitor().absent()) return;
+  this->weighed_ = true;
+  const bool in_doubt = this->totals_.value.in_doubt;
   this->totals_.value.in_doubt = 0;
   const float moved_g = (this->raw_kg_ - this->tare_.value - this->auto_tare_.value) * 1000.0f;
   const bool same = fabsf(moved_g) <= -this->min_clean_event_weight_;
-  ESP_LOGI(TAG, "Box %+.0f g since the power went: waste, visits and litter %s", moved_g,
-           same ? "are as before" : "unknown until it is cleaned");
-  if (same) this->restore_totals_();
+  const bool known = same || (moved_g > 0 && !in_doubt);
+  ESP_LOGI(TAG, "Box %+.0f g since before the start: waste, visits and litter %s", moved_g,
+           known ? "are as before" : "unknown until it is cleaned");
+  if (!known) {
+    this->set_waste_(NAN);
+    this->set_visits_(NAN);
+    this->set_litter_(NAN);
+  } else if (in_doubt) {
+    this->restore_totals_();
+  }
   this->publish_minutely_();
 }
 
@@ -704,6 +723,10 @@ bool Litterbox::is_cat_sensor_(const sensor::Sensor *sensor) const {
 // What can be asked of it
 
 void Litterbox::reset_clean() {
+  if (std::isnan(this->raw_kg_)) {
+    ESP_LOGW(TAG, "Not reset: the scale hasn't given a weight yet");
+    return;
+  }
   this->cancel_timeout("event_timeout");
   this->open_ = false;
   // Nothing to record, but the entry must be let go or the next visit can't open one.
@@ -712,10 +735,12 @@ void Litterbox::reset_clean() {
   this->set_cat_detected_(false);
   this->tare_.value = this->raw_kg_;
   this->auto_tare_.value = 0;
+  this->weighed_ = true;
   this->totals_.value.in_doubt = 0;
   this->set_waste_(0);
   this->set_visits_(0);
   this->set_litter_(this->raw_kg_ - this->empty_box_weight_->state / 1000.0f);
+  this->write_();
 }
 
 void Litterbox::reset_deep_clean() { this->stamp_deep_clean_(); }

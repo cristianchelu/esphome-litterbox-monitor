@@ -121,7 +121,25 @@ static constexpr size_t ENTITY_NAME_BUF_SIZE = 128;
 /** `written` is what a save leaves in RAM, `flash` what a sync puts beyond a power cut. */
 struct FakeFlash {
   std::map<uint32_t, std::vector<uint8_t>> written, flash;
-  void sync() { flash = written; }
+  std::vector<uint32_t> queue;  // as ESPHome's: in the order they were first saved since the last sync
+  int power_for{-1};            // that many more values reach flash; -1 = no end to it
+  void save(uint32_t key, const uint8_t *p, size_t n) {
+    written[key].assign(p, p + n);
+    if (std::find(queue.begin(), queue.end(), key) == queue.end()) queue.push_back(key);
+  }
+  void sync() {
+    for (uint32_t key : queue) {
+      if (power_for == 0) return;
+      if (power_for > 0) power_for--;
+      flash[key] = written[key];
+    }
+    queue.clear();
+  }
+  void lose_ram() {
+    written = flash;
+    queue.clear();
+    power_for = -1;
+  }
 };
 inline FakeFlash fake_flash;
 inline FakeFlash *global_preferences_ptr() { return &fake_flash; }
@@ -129,8 +147,7 @@ inline FakeFlash *global_preferences_ptr() { return &fake_flash; }
 struct ESPPreferenceObject {
   uint32_t key = 0;
   template<typename T> bool save(const T *value) {
-    auto *p = reinterpret_cast<const uint8_t *>(value);
-    fake_flash.written[key] = std::vector<uint8_t>(p, p + sizeof(T));
+    fake_flash.save(key, reinterpret_cast<const uint8_t *>(value), sizeof(T));
     return true;
   }
   template<typename T> bool load(T *value) {

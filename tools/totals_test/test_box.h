@@ -24,6 +24,10 @@ struct Box {
 
   explicit Box(esp_reset_reason_t why, VisitStore::PublishFn sink = nullptr) {
     fake_reset_reason = why;
+    // A crash loses what was saved but not synced; anything else shuts down first, or is a power_cut().
+    if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT ||
+        why == ESP_RST_CPU_LOCKUP)
+      fake_flash.lose_ram();
     get_box_monitor() = BoxMonitor{};
     get_analyzer() = StateAnalyzer{};
     box.set_visit_sink(sink);
@@ -80,23 +84,21 @@ struct Box {
     box.setup();
   }
 
+  void tick() {
+    fake_ms += 10;
+    box.loop();
+    box.run_timers();
+    if (millis() % 60000 == 0) global_preferences->sync();  // flash_write_interval
+  }
   /** `s` seconds at `g`, give or take `noise`. Uncalibrated, so a count is a kg. */
   void at(float g, float s, float noise = 0) {
     for (int i = 0; i < s * 10; i++) {
-      for (int k = 0; k < 10; k++) {
-        fake_ms += 10;
-        box.loop();
-        box.run_timers();
-      }
+      for (int k = 0; k < 10; k++) tick();
       scale.publish_state((g + (i % 2 ? noise : -noise)) / 1000.0f);
     }
   }
   void silent(float s) {
-    for (int i = 0; i < s * 100; i++) {
-      fake_ms += 10;
-      box.loop();
-      box.run_timers();
-    }
+    for (int i = 0; i < s * 100; i++) tick();
   }
   /** Luna, leaving `g` behind on `level`. */
   void visit(float level, float g) {
@@ -105,6 +107,11 @@ struct Box {
     at(level + 2500, 0.3);
     at(level + g, 20);
   }
+  /** From `level` down to `to`, long enough to be seen as one. */
+  void scoop(float level, float to) {
+    for (int i = 0; i < 20; i++) at(level + 200, 1), at(to - 50, 1);
+    at(to, 20);
+  }
   /** As ESPHome does before a restart or a sleep: the box first, then flash. */
   void shut_down() {
     box.on_shutdown();
@@ -112,7 +119,7 @@ struct Box {
   }
 };
 
-inline void power_cut() { fake_flash.written = fake_flash.flash; }
+inline void power_cut() { fake_flash.lose_ram(); }
 
 inline int failures = 0;
 #define NEAR(a, b, tol) \

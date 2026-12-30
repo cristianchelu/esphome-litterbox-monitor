@@ -1,7 +1,8 @@
 #pragma once
 // Waste, visits and litter across a restart. Going by the weight alone, a power
 // cut can hide a scoop, a visit or a top-up, so they come back only if the box
-// weighs what it did.
+// weighs what it did. After any other start they are back at once, and unknown
+// again if the box turns out lighter.
 #include <esp_system.h>
 
 #include <cmath>
@@ -15,7 +16,7 @@ struct Totals {
   int in_doubt{0};
 };
 
-/** Back within seconds, or asleep until something moved: nothing went unseen. */
+/** Back within seconds, or from sleep. Only what woke it, or happened in those seconds, can have gone unseen. */
 inline bool came_straight_back(esp_reset_reason_t why) {
   switch (why) {
     case ESP_RST_SW:
