@@ -9,6 +9,7 @@ To build and set one up, start with the [README](../README.md).
 - [Buttons](#buttons)
 - [Actions](#actions)
 - [Diagnostics](#diagnostics)
+- [Letting it sleep](#letting-it-sleep)
 - [Visit records over MQTT](#visit-records-over-mqtt)
 - [More than one litterbox](#more-than-one-litterbox)
 
@@ -45,6 +46,13 @@ counts start over at midnight in the configured timezone.
 | **Maintenance** | | Event that fires `scoop`, `top_up`, `deep_clean` or `lifted` once the counters are updated. Made for automations. See [Box Tracking](BOX_TRACKING.md). |
 | **Base Stability** | | *Experimental.* Reports a problem when recent visits wobbled in a way a cat can't cause, such as with debris under the board. Visits are still recorded as usual. See [Base stability](BOX_TRACKING.md#base-stability). |
 | **Calibration Last Performed** | | When the scale was last calibrated. |
+
+Visits since clean, Waste Weight and Litter Remaining survive an update, a crash
+or sleep, unless the box is then more than `min_clean_event_weight` (20 g)
+lighter: it may have been scooped unseen. After a power cut, or a restart or
+sleep (not a crash) with the box off the board, they come back only if it still
+weighs the same, to within that much. Otherwise they stay unknown until it is cleaned or
+you press **Reset Clean**.
 
 ## Settings
 
@@ -129,6 +137,26 @@ The two presses of Calibrate Scale as separate actions. Call
 weights on it and their total as `known_weight_kg` (float, in kg, unlike the
 Calibration Known Weight setting). Problems are reported in the ESPHome log.
 
+Each step averages 5 seconds of readings, leaving out the two highest and the two
+lowest, and gives up after 15 seconds if they are never steady enough:
+
+| Step | Refused when | Then |
+|---|---|---|
+| Either | Too few readings came, they are all exactly the same, or the scale is at the end of its range | Repeat this step |
+| Bare board | The readings spread by over 250 counts (`calibration_noise`) | Start again |
+| Known weight | They spread by over 5 g (a quarter of `vibration_threshold`), as they also seem to when the weight isn't on | Repeat this step |
+| Known weight | The bare board's readings turn out to have spread by over 5 g | Start again |
+
+If the first step was lost, the press meant for the weight becomes the first step.
+Pressed again on the bare board, a scale that was calibrated before sees that and
+takes it for the first step. A new one can't, so check that `Raw Weight` is about
+0 on the bare board.
+
+The spread is a standard deviation. The first step has to go by counts, as the
+box doesn't know yet how many make a gram. The bare board's reading is kept for
+15 minutes after the last attempt. The old calibration stays until a new one is
+finished.
+
 ## Diagnostics
 
 For tuning, and for finding out why something was or wasn't detected.
@@ -149,6 +177,34 @@ For tuning, and for finding out why something was or wasn't detected.
 | **Occupancy** | | On while there is weight in the box. *Off by default.* |
 | **Vibration** | | On while the reading is moving. *Off by default.* |
 | **Cat Event** | | On when the weight has been close to a known cat's for 2 seconds. *Off by default.* |
+
+## Letting it sleep
+
+For a box on a battery, or anything else that has to know when the box can be
+left alone. Call these from a lambda, with the `id` of `litterbox:`.
+
+| Function | What it tells you |
+|---|---|
+| `id(box).is_busy()` | A visit or cleaning is going on, a calibration is under way, a change of cats is waiting, or a visit hasn't been sent |
+| `id(box).in_use()` | The same without the unsent visits. They are safe in flash and can wait for the next time |
+| `id(box).unsent_visits()` | How many of those there are |
+| `id(box).last_visit()` | When the last visit ended (Unix time), 0 if unknown. Kept across restarts. One by a cat it doesn't recognise counts only if something was left |
+| `id(box).cat_in_since(at)` | Whether a cat has been in since then, or may have been. After a restart, sleep or a power cut it is yes if the box weighs more than 20 g more or less, or something of 0.9 kg or more was in as it started. A kitten under that can be missed |
+| `id(box).calibration()` | `zero_counts`, `counts_per_kg`, `at` (Unix time, 0 if unknown) and `valid()` |
+
+Before you pass on a scoop that is reported late, wait until the clock is set
+and `in_use()` is false, then ask `cat_in_since()`. If it says yes,
+`reset_clean()` would lose that visit's waste.
+
+`is_busy()` and `in_use()` have no time limit, so set one of your own.
+`is_busy()` stays true while the broker is away. Both can stay true with
+something heavy left in the box that the scale never reads quite still, and do
+for 15 minutes after a calibration left at its first step.
+
+Both turn false a few seconds after the box is taken off the board, such as to
+wash it. If it then sleeps through the box coming back, that isn't recorded as a
+deep clean: waste and visits turn unknown until it is cleaned
+or you press **Reset Clean**, unless it weighs the same as before.
 
 ## Visit records over MQTT
 

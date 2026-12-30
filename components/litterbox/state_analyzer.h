@@ -907,6 +907,17 @@ class BoxMonitor {
     }
   }
 
+  /** The scale was calibrated anew: what it read of the bare board before means nothing now. */
+  void forget_zero() {
+    zero_valid_ = false;
+    zero_error_g_ = 0.0f;
+    win_.reset(WINDOW);
+    pl_n_ = 0;
+    pl_mean_ = pl_m2_ = 0.0;
+    hold_ = 0;
+    inert_len_ = 0;
+  }
+
   BoxState state() const { return state_; }
   bool absent() const { return absent_; }
 
