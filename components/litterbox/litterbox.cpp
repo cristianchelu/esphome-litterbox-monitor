@@ -117,7 +117,7 @@ void Litterbox::loop() {
   this->activity_edge_(this->active_.poll(now));
   this->activity_edge_(this->active_.set(this->cat_on_.on() || this->vibrating_.on() || this->occupied_, now));
 
-  this->poll_calibration_(now);
+  this->poll_calibration_();
 
   if (this->cats_wanted_ && !this->open_) this->apply_cats_();
   // A few seconds late, so that several cats in a row take one restart. Not
@@ -827,23 +827,30 @@ const char *Litterbox::calibration_step_(bool &zero_spoilt) {
   zero_spoilt = false;
   if (!this->averaged_.ready()) return "not enough readings came";
   const AveragedReading::Result now = this->averaged_.result();
-  if (now.out_of_range) return "the scale is at the end of its range";
+  if (now.stuck) return "the scale gives the same reading all the time, or is at the end of its range";
 
   if (this->step_ == Step::TARE) {
     if (now.spread > this->calibration_noise_) return "the scale never stood still";
-    this->step_ = Step::NONE;
-    this->calibration_tare_new_ = now.mean;
-    this->calibration_tare_spread_ = now.spread;
-    ESP_LOGI(TAG, "Calibration: zero at %.0f counts, spread %.0f. Now put the known weight on", now.mean, now.spread);
+    this->set_calibration_zero_(now);
     return nullptr;
   }
 
   // Only now is a gram known, so both steps are judged in it. Without the weight
-  // a gram is next to nothing, and the noise is far over the limit. The limit is
-  // what the box takes for movement: with more noise it would never rest.
+  // a gram is next to nothing, and the noise is far over the limit. A quarter of
+  // vibration_threshold (5 g): with twice that the box would hardly ever rest.
   const float per_kg = (now.mean - this->calibration_tare_new_) / this->step_known_kg_;
-  const float most = fabsf(per_kg) * this->vibration_threshold_;
+  const float most = fabsf(per_kg) * this->vibration_threshold_ / 4;
   if (per_kg == 0.0f || now.spread > most) return "the weight made no clear difference, or never stood still";
+  // The other way round than before, and by the old calibration the board is bare
+  // now: the weight was on in the first step. That happens after a first step
+  // that was lost unseen, so take this one for it.
+  const float old_per_kg = this->calibration_coefficient_.value;
+  if (this->calibration().valid() && (per_kg < 0) != (old_per_kg < 0) &&
+      fabsf((now.mean - this->calibration_tare_.value) / old_per_kg) * 1000.0f < this->box_off_tolerance_) {
+    ESP_LOGW(TAG, "Calibration: the board looks bare now, so this is the first step");
+    this->set_calibration_zero_(now);
+    return nullptr;
+  }
   if (this->calibration_tare_spread_ > most) {
     zero_spoilt = true;
     return "the bare board wasn't still enough";
@@ -852,6 +859,8 @@ const char *Litterbox::calibration_step_(bool &zero_spoilt) {
   this->calibration_coefficient_.value = per_kg;
   this->calibration_tare_.value = this->calibration_tare_new_;
   this->calibration_tare_new_ = NAN;
+  // What an open event has read of the bare board was by the old calibration.
+  get_box_monitor().forget_zero();
   const auto time = this->clock_->now();
   this->calibrated_at_.value = time.is_valid() ? time.timestamp : 0;  // unknown beats 1970
   this->publish_minutely_();
@@ -860,8 +869,19 @@ const char *Litterbox::calibration_step_(bool &zero_spoilt) {
   return nullptr;
 }
 
+/** The first step is done. The second has to come within CALIBRATION_ZERO_MS. */
+void Litterbox::set_calibration_zero_(const AveragedReading::Result &reading) {
+  this->step_ = Step::NONE;
+  this->calibration_tare_new_ = reading.mean;
+  this->calibration_tare_spread_ = reading.spread;
+  ESP_LOGI(TAG, "Calibration: zero at %.0f counts, spread %.0f. Now put the known weight on", reading.mean,
+           reading.spread);
+}
+
 /** Its time limits: for a step, and for a zero that waits for the known weight. */
-void Litterbox::poll_calibration_(uint32_t now) {
+void Litterbox::poll_calibration_() {
+  // Not the loop's: a step can start after that, later in the same loop.
+  const uint32_t now = millis();
   if (this->step_ != Step::NONE) {
     if (now - this->step_ms_ < CALIBRATION_STEP_MS) return;
     bool zero_spoilt;

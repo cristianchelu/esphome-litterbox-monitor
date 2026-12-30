@@ -82,12 +82,12 @@ static void test_busy_while_calibrating() {
   b.box.calibrate_tare();  // takes 5 s
   IS(b.box.calibration_tared(), false);
   IS(b.box.in_use(), true);
-  b.at(5000, 60);  // tared: the known weight is next
+  b.at(5000, 60, 1);  // tared: the known weight is next
   IS(b.box.calibration_tared(), true);
   IS(b.box.in_use(), true);
   b.at(7000, 10);
   b.box.calibrate_weight(1.0f);
-  b.at(7000, 60);
+  b.at(7000, 60, 1);
   IS(b.box.is_busy(), false);
 }
 static void test_busy_until_a_new_cat_is_in() {
@@ -150,13 +150,13 @@ static void test_calibration_can_be_read() {
     Box b(ESP_RST_POWERON);
     settle(b, 5000);
     b.box.calibrate_tare();
-    b.at(5000, 10);
+    b.at(5000, 10, 1);
     IS(b.box.calibration().valid(), false);  // not before the second step
     b.at(7000, 10);
     b.box.calibrate_weight(1.0f);
-    b.at(7000, 4.9);
+    b.at(7000, 4.9, 1);
     const time_t before = b.clock.now().timestamp;
-    b.at(7000, 0.1);
+    b.at(7000, 0.1, 1);
     const Calibration c = b.box.calibration();
     IS(c.valid(), true);
     NEAR(c.zero_counts, 5, 0.001);

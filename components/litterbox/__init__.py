@@ -155,7 +155,7 @@ TUNING = {
     "wobble_threshold": (cv.positive_float, 100.0),
     # Counts, the standard deviation over 5 s: a bare board noisier than this
     # isn't still. There are no grams before a calibration.
-    "calibration_noise": (cv.positive_float, 500.0),
+    "calibration_noise": (cv.positive_float, 250.0),
 }
 # fmt: on
 

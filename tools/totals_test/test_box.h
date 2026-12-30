@@ -78,7 +78,7 @@ struct Box {
     box.set_min_top_up_weight(300);
     box.set_top_up_settle_time(30);
     box.set_wobble_threshold(100);
-    box.set_calibration_noise(500);
+    box.set_calibration_noise(250);
 
     EntityBase::entity_keys = 1;
     for (Setting *s : {&box_g, &full, &interval, &threshold, &known}) s->setup();

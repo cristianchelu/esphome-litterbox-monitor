@@ -16,8 +16,8 @@ class AveragedReading {
   struct Result {
     float mean;    // counts
     float spread;  // standard deviation, counts
-    /** At the end of a 24-bit chip's range: the real value is somewhere beyond, and looks perfectly still. */
-    bool out_of_range;
+    /** Always the same, or at the end of a 24-bit chip's range. Both look perfectly still. */
+    bool stuck;
   };
 
   void start() { this->count_ = 0; }
@@ -41,8 +41,8 @@ class AveragedReading {
     double squares = 0;
     for (size_t i = 0; i < N; i++) squares += (kept[i] - mean) * (kept[i] - mean);
     // Not >=: four chips added up may go beyond one chip's range.
-    const bool out_of_range = kept[0] == -8388608.0f || kept[N - 1] == 8388607.0f;
-    return {static_cast<float>(mean), static_cast<float>(std::sqrt(squares / (N - 1))), out_of_range};
+    const bool stuck = kept[0] == kept[N - 1] || kept[0] == -8388608.0f || kept[N - 1] == 8388607.0f;
+    return {static_cast<float>(mean), static_cast<float>(std::sqrt(squares / (N - 1))), stuck};
   }
 
  private:

@@ -283,7 +283,8 @@ class Litterbox : public Component {
   void stamp_deep_clean_();
   void roll_daily_counters_();
   const char *calibration_step_(bool &zero_spoilt);
-  void poll_calibration_(uint32_t now);
+  void poll_calibration_();
+  void set_calibration_zero_(const AveragedReading::Result &reading);
   void vibration_edge_(Edge edge);
   void activity_edge_(Edge edge);
   void set_cat_detected_(bool on);

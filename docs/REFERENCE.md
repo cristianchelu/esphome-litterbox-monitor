@@ -142,9 +142,15 @@ lowest, and gives up after 15 seconds if they are never steady enough:
 
 | Step | Refused when | Then |
 |---|---|---|
-| Bare board | The readings spread by over 500 counts (`calibration_noise`) | Start again |
-| Known weight | They spread by over 20 g (`vibration_threshold`), as they also seem to when the weight isn't on | Repeat this step |
-| Known weight | The bare board's readings turn out to have spread by over 20 g | Start again |
+| Either | Too few readings came, they are all exactly the same, or the scale is at the end of its range | Repeat this step |
+| Bare board | The readings spread by over 250 counts (`calibration_noise`) | Start again |
+| Known weight | They spread by over 5 g (a quarter of `vibration_threshold`), as they also seem to when the weight isn't on | Repeat this step |
+| Known weight | The bare board's readings turn out to have spread by over 5 g | Start again |
+
+If the first step was lost, the press meant for the weight becomes the first step.
+Pressed again on the bare board, a scale that was calibrated before sees that and
+takes it for the first step. A new one can't, so check that `Raw Weight` is about
+0 on the bare board.
 
 The spread is a standard deviation. The first step has to go by counts, as the
 box doesn't know yet how many make a gram. The bare board's reading is kept for
