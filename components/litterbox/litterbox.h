@@ -20,6 +20,7 @@
 #include "esphome/core/preferences.h"
 
 #include "cat_sensor.h"
+#include "last_visit.h"
 #include "slow_flag.h"
 #include "state_analyzer.h"
 #include "totals.h"
@@ -156,6 +157,16 @@ class Litterbox : public Component {
    */
   bool in_use() const;
 
+  /** When the last visit ended; 0 = none yet, or before the clock was set. */
+  time_t last_visit() const { return this->last_visit_.value.at == UNDATED ? 0 : this->last_visit_.value.at; }
+  /**
+   * Whether a cat has been in since `at`, or may have been: after a power cut
+   * the box can't know unless it weighs the same. A scoop reported late is only
+   * right if not, as reset_clean() would lose that visit's waste. Ask once the
+   * clock is set.
+   */
+  bool cat_in_since(time_t at) const;
+
   Calibration calibration() const {
     return {this->calibration_tare_.value, this->calibration_coefficient_.value, this->calibrated_at_.value};
   }
@@ -266,6 +277,8 @@ class Litterbox : public Component {
   void load_totals_();
   void restore_totals_();
   void judge_totals_();
+  void load_last_visit_();
+  void date_last_visit_();
   void configure_box_();
   void stamp_deep_clean_();
   void roll_daily_counters_();
@@ -339,6 +352,8 @@ class Litterbox : public Component {
 
   Kept<std::array<CatName, MAX_CATS>> cat_names_{0x0ca75001};
   Kept<Totals> totals_{0x0ca75003};
+  Kept<LastVisit> last_visit_{0x0ca75004};
+  uint32_t visit_ms_{0}, missed_ms_{0};  // when, for those not dated yet; 0 if before this start
   Kept<std::array<float, MAX_CATS>> cat_weights_{0x1c784294};  // kg
   Kept<std::array<int, MAX_CATS>> daily_visits_{0x9bc0313c};
   Kept<std::array<int, MAX_CATS>> daily_pees_{0x3757c16d};

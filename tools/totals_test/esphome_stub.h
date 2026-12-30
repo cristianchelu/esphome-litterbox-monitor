@@ -101,8 +101,8 @@ inline void run_task_once() {
 #define ESPHOME_VERSION_CODE VERSION_CODE(2026, 12, 0)
 
 namespace esphome {
-inline uint32_t fake_ms = 0;
-inline uint32_t millis() { return fake_ms; }
+inline uint32_t fake_ms = 0, fake_boot_ms = 0;
+inline uint32_t millis() { return fake_ms - fake_boot_ms; }
 
 template<typename T> T clamp(T v, T lo, T hi) { return std::min(std::max(v, lo), hi); }
 inline uint32_t fnv1_hash(const std::string &s) { return std::hash<std::string>{}(s); }
@@ -242,13 +242,18 @@ class Number : public StateEntity<float> {
 struct ESPTime {
   time_t timestamp;
   int year, day_of_year;
-  bool is_valid() const { return true; }
+  bool is_valid() const { return year > 2018; }
 };
+inline bool fake_clock_set = true;
 namespace time {
 class RealTimeClock {
  public:
-  ESPTime now() { return {1798000000 + (time_t) (millis() / 1000), 2026, 360}; }
-  void add_on_time_sync_callback(std::function<void()>) {}
+  ESPTime now() {
+    if (!fake_clock_set) return {(time_t) (millis() / 1000), 1970, 1};
+    return {1798000000 + (time_t) (fake_ms / 1000), 2026, 360};
+  }
+  void add_on_time_sync_callback(std::function<void()> f) { on_sync = f; }
+  std::function<void()> on_sync;
 };
 }  // namespace time
 

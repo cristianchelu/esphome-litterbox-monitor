@@ -72,6 +72,7 @@ void Litterbox::setup() {
   this->base_stability_->publish_state(this->wobble_level_.value >= WobbleMeter::FULL);
   this->publish_cats_();
   this->load_totals_();
+  this->load_last_visit_();
   this->publish_minutely_();
 
   // The journal's own task is the only thing that ever hands out a record.
@@ -80,6 +81,7 @@ void Litterbox::setup() {
   this->clock_->add_on_time_sync_callback([this]() {
     // Catch up on a midnight missed while powered off or without a clock.
     this->roll_daily_counters_();
+    this->date_last_visit_();
     // The countdown is unknown until the clock is valid; don't wait a minute more.
     this->publish_minutely_();
   });
@@ -145,6 +147,7 @@ void Litterbox::save_() {
   // waste would look like nothing happened.
   if (!this->totals_.value.in_doubt)
     this->totals_.value = {this->waste_g_, this->visits_, this->litter_kg_};
+  this->last_visit_.save();
   this->totals_.save();
   this->cat_names_.save();
   this->cat_weights_.save();
@@ -469,6 +472,9 @@ bool Litterbox::score_waste_(bool long_enough, bool continued, float end_kg) {
   }
   if (end_kg > 0.0f) this->set_waste_(this->waste_g_ + end_kg * 1000.0f);
   if (!continued) this->set_visits_(this->visits_ + 1);
+  this->last_visit_.value.at = UNDATED;
+  this->visit_ms_ = millis();
+  this->date_last_visit_();
   return false;
 }
 
@@ -538,8 +544,33 @@ void Litterbox::judge_totals_() {
   const bool same = fabsf(moved_g) <= -this->min_clean_event_weight_;
   ESP_LOGI(TAG, "Box %+.0f g since the power went: waste, visits and litter %s", moved_g,
            same ? "are as before" : "unknown until it is cleaned");
-  if (same) this->restore_totals_();
+  if (same) {
+    this->restore_totals_();
+  } else {
+    this->last_visit_.value.missed_to = UNDATED;
+    this->missed_ms_ = millis();
+    this->date_last_visit_();
+  }
   this->publish_minutely_();
+}
+
+void Litterbox::load_last_visit_() {
+  // Nothing kept: a new box, or a build that didn't keep it.
+  if (!this->last_visit_.load()) this->last_visit_.value.missed_to = UNDATED;
+  this->date_last_visit_();
+}
+
+void Litterbox::date_last_visit_() {
+  const auto now = this->clock_->now();
+  if (!now.is_valid()) return;
+  date(this->last_visit_.value.at, this->visit_ms_, millis(), now.timestamp);
+  date(this->last_visit_.value.missed_to, this->missed_ms_, millis(), now.timestamp);
+}
+
+bool Litterbox::cat_in_since(time_t at) const {
+  const LastVisit &last = this->last_visit_.value;
+  return this->totals_.value.in_doubt || last.at == UNDATED || last.missed_to == UNDATED || last.at >= at ||
+         last.missed_to >= at;
 }
 
 // ---------------------------------------------------------------------------

@@ -166,9 +166,15 @@ left alone. Call these from a lambda, with the `id` of `litterbox:`.
 | `id(box).is_busy()` | A visit or cleaning is going on, a calibration is under way, a change of cats is waiting, or a visit hasn't been sent |
 | `id(box).in_use()` | The same without the unsent visits. They are safe in flash and can wait for the next time |
 | `id(box).unsent_visits()` | How many of those there are |
+| `id(box).last_visit()` | When the last visit ended (Unix time), 0 if unknown. Kept across restarts |
+| `id(box).cat_in_since(at)` | Whether a cat has been in since then, or may have been. After a power cut the box can't know, unless it weighs the same |
 | `id(box).calibration()` | `zero_counts`, `counts_per_kg`, `at` (Unix time, 0 if unknown) and `valid()` |
 
-They have no time limit. With the broker away `is_busy()` stays true, and so
+Before you pass on a scoop that is reported late, wait until the clock is set
+and `in_use()` is false, then ask `cat_in_since()`. If it says yes,
+`reset_clean()` would lose that visit's waste.
+
+`is_busy()` and `in_use()` have no time limit. With the broker away `is_busy()` stays true, and so
 does a calibration left after its first step, so set a limit of your own.
 
 ## Visit records over MQTT
