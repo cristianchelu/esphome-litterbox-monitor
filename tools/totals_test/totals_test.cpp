@@ -279,7 +279,9 @@ static void test_washed_box_put_back_woke_it() {
   unknown(b);
   b.at(3500, 3, 300);
   b.at(LEVEL_G, 60);
-  unknown(b);
+  UNKNOWN(b.waste.state);
+  UNKNOWN(b.visits.state);
+  NEAR(b.litter.state, 3.5, 0.01);  // the refill it did see
 }
 static void test_scooped_off_the_board_across_a_restart() {
   a_day_in_use();
@@ -301,6 +303,27 @@ static void test_lighter_later_on_is_no_reason_to_doubt() {
   for (int i = 0; i < 3; i++) b.at(LEVEL_G + 300, 1), b.at(LEVEL_G, 1);
   b.at(LEVEL_G, 30);  // too short for a scoop
   NEAR(b.waste.state, 90, 3);
+}
+
+/** The next event is judged from the new level, or a visit that leaves less than went looks like a scoop. */
+static void test_a_visit_after_it_started_lighter() {
+  a_day_in_use();
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 60, 30);
+  unknown(b);
+  b.at(LEVEL_G + 2000, 40, 15);  // a cat it doesn't know
+  b.at(LEVEL_G + 65, 30);
+  unknown(b);
+  NEAR(b.maintenance.fired.size(), 0, 0);
+}
+/** With a cat on it, that would tare the cat. */
+static void test_a_still_cat_in_after_a_power_cut() {
+  a_day_in_use();
+  power_cut();
+  Box b(ESP_RST_POWERON);
+  b.at(LEVEL_G + CAT_G, 5, 15);
+  b.at(LEVEL_G + CAT_G, 130, 3);
+  NEAR(b.other[8].state, CAT_G / 1000 - 0.09, 0.02);
 }
 
 // ---- Power gone in the middle of a write ----
@@ -531,6 +554,7 @@ static void test_no_flash_writes_at_rest() {
 int main(int argc, char **argv) {
   struct { const char *name; void (*run)(); } tests[] = {
 #define T(name) {#name, test_##name}
+      T(a_visit_after_it_started_lighter), T(a_still_cat_in_after_a_power_cut),
       T(kept_after_an_update), T(kept_after_a_crash), T(kept_after_a_hang), T(kept_after_deep_sleep),
       T(kept_after_any_crash), T(kept_after_a_restart_with_the_cat_in), T(crash_after_a_visit),
       T(crash_after_a_scoop), T(crash_after_reset_clean), T(scooped_while_it_restarted), T(scooping_woke_it),

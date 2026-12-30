@@ -548,10 +548,16 @@ void Litterbox::judge_totals_() {
     this->set_waste_(NAN);
     this->set_visits_(NAN);
     this->set_litter_(NAN);
+    // What comes next is judged from here. With something on it, the event does that.
+    if (!this->open_ && !this->active_.on()) {
+      this->tare_.value = this->raw_kg_;
+      this->auto_tare_.value = 0;
+    }
   } else if (in_doubt) {
     this->restore_totals_();
   }
   this->publish_minutely_();
+  this->write_();
 }
 
 // ---------------------------------------------------------------------------
