@@ -156,7 +156,9 @@ class Litterbox : public Component {
   bool is_busy() const { return this->in_use() || this->unsent_visits() > 0; }
   /**
    * The same without the unsent visits, which are safe in flash. No time limit
-   * here either: a calibration left after its first step keeps it true.
+   * here either: a calibration left after its first step keeps it true, and so
+   * does something heavy left in the box that the scale never reads quite still.
+   * False while the box is off the board, once that is quiet.
    */
   bool in_use() const;
 

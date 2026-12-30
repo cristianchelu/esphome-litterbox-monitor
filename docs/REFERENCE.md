@@ -169,8 +169,14 @@ left alone. Call these from a lambda, with the `id` of `litterbox:`.
 | `id(box).unsent_visits()` | How many of those there are |
 | `id(box).calibration()` | `zero_counts`, `counts_per_kg`, `at` (Unix time, 0 if unknown) and `valid()` |
 
-They have no time limit. With the broker away `is_busy()` stays true, and so
-does a calibration left after its first step, so set a limit of your own.
+They have no time limit, so set one of your own. `is_busy()` stays true while
+the broker is away. Both stay true after a calibration left at its first step,
+and can with something heavy left in the box that the scale never reads quite
+still.
+
+Both turn false a few seconds after the box is taken off the board, such as to
+wash it. If it then sleeps through the box coming back, that isn't recorded as a
+deep clean: waste and visits turn unknown, until **Reset Clean**.
 
 ## Visit records over MQTT
 
