@@ -103,6 +103,7 @@ inline void run_task_once() {
 namespace esphome {
 inline uint32_t fake_ms = 0, fake_boot_ms = 0;
 inline uint32_t millis() { return fake_ms - fake_boot_ms; }
+inline uint64_t millis_64() { return millis(); }
 
 template<typename T> T clamp(T v, T lo, T hi) { return std::min(std::max(v, lo), hi); }
 inline uint32_t fnv1_hash(const std::string &s) { return std::hash<std::string>{}(s); }
@@ -114,6 +115,8 @@ struct StringRef {
   std::string s;
   explicit StringRef(const std::string &from) : s(from) {}
   std::string str() const { return s; }
+  const char *c_str() const { return s.c_str(); }
+  size_t size() const { return s.size(); }
 };
 using ProgmemStringRef = StringRef;
 static constexpr size_t ENTITY_NAME_BUF_SIZE = 128;
@@ -278,6 +281,14 @@ struct Restart {};
 struct Application {
   std::vector<sensor::Sensor *> get_sensors() { return {}; }
   void safe_reboot() { throw Restart{}; }
+  const StringRef &get_name() const {
+    static const StringRef name("litterbox");
+    return name;
+  }
+  const StringRef &get_friendly_name() const {
+    static const StringRef name("Litterbox");
+    return name;
+  }
 };
 inline Application App;
 }  // namespace esphome

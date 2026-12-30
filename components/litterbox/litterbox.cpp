@@ -1022,6 +1022,11 @@ void Litterbox::publish_cats_() {
   }
 }
 
+time_t Litterbox::now() const {
+  const ESPTime now = this->clock_->now();
+  return now.is_valid() ? now.timestamp : 0;
+}
+
 BoxStatus Litterbox::status() const {
   BoxStatus s{};
   s.waste_g = this->waste_g_;
@@ -1039,7 +1044,7 @@ BoxStatus Litterbox::status() const {
   s.base_unstable = this->wobble_level_.value >= WobbleMeter::FULL;
   s.cat_inside = this->occupied_ || this->cat_on_.on();
   s.still = this->vibrating_.known() && !this->vibrating_.on();
-  const bool rests = s.still && !this->open_ && !this->active_.on() && this->box_shown_ && this->shown_box_ == BoxState::NORMAL;
+  const bool rests = !this->active_.on() && this->box_shown_ && this->shown_box_ == BoxState::NORMAL;
   s.litter_now_kg = rests && s.box_g > 0 ? s.scale_kg - (s.box_g + s.waste_g) / 1000.0f : NAN;
   s.zero_drift_g = this->zero_drift_->state;
   s.wobble_g = this->scale_wobble_->state;

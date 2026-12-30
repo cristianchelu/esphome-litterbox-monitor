@@ -91,6 +91,20 @@ static void test_a_visit() {
   NEAR(s.pees_today[0] + s.poops_today[0], 1, 0);
   NEAR(s.last_maintenance.type == nullptr, true, 0);
 }
+/** Its leaving is an event of its own, and no second visit. */
+static void test_a_cat_that_slept_in_it() {
+  Ready b;
+  b.at(LEVEL_G + CAT_G, 20, 15);
+  b.at(LEVEL_G + CAT_G + 40, 1);
+  b.at(LEVEL_G + CAT_G, 140, 3);
+  const VisitSummary slept = b.box.status().last_visit;
+  NEAR(slept.duration_s > 60, true, 0);
+  NEAR(std::isnan(b.box.status().litter_now_kg), true, 0);
+  b.at(LEVEL_G + CAT_G, 20, 60);
+  b.at(LEVEL_G + 100, 60);
+  NEAR(b.box.status().last_visit.at, slept.at, 0);
+  NEAR(b.box.status().last_visit.duration_s, slept.duration_s, 0);
+}
 static void test_a_visit_of_an_unknown_cat() {
   Ready b;
   b.box.set_cat_weight(0, 2);
@@ -221,7 +235,7 @@ static void test_a_second_step_taken_for_the_first_did_not_work() {
 
 int main() {
   const Test tests[] = {
-      T(at_rest), T(before_the_first_reading), T(with_a_cat_in_it), T(litter_right_now_without_the_waste), T(a_visit),
+      T(at_rest), T(before_the_first_reading), T(with_a_cat_in_it), T(litter_right_now_without_the_waste), T(a_visit), T(a_cat_that_slept_in_it),
       T(a_visit_of_an_unknown_cat), T(a_visit_before_the_clock_is_set), T(a_scoop), T(a_top_up),
       T(a_deep_clean_reported_late), T(a_cat_by_its_name), T(save_now_outlasts_a_power_cut),
       T(how_far_a_calibration_is), T(why_a_calibration_failed), T(a_second_step_taken_for_the_first_did_not_work)};

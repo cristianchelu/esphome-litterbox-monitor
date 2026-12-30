@@ -33,6 +33,8 @@ class Repeats {
     Entry *free = std::find_if(this->entries_, std::end(this->entries_), [](const Entry &e) { return e.topic == 0; });
     *free = {hash_(topic), hash_({payload, len}, hash_(topic))};
   }
+  /** Whether the empty message of this topic is still to come. */
+  bool expects(std::string_view topic) const { return this->find_(topic) != std::end(this->entries_); }
   /** An empty message came in: the broker has let go of the command. */
   void emptied(std::string_view topic) {
     const Entry *entry = this->find_(topic);

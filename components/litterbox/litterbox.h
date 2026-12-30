@@ -217,6 +217,9 @@ class Litterbox : public Component {
 
   BoxStatus status() const;
 
+  /** Unix seconds; 0 while the clock isn't set. */
+  time_t now() const;
+
   /** When the litter was last changed; 0 = not known. */
   time_t litter_changed() const { return this->litter_changed_.value; }
 
