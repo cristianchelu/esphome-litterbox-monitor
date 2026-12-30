@@ -11,8 +11,9 @@ grep -hoE '#include ["<](esphome|esp_|freertos)[^">]*' "$here"/../../components/
   echo '#include "esphome_stub.h"' > "$tmp/$h"
 done
 failed=0
+# The ring as on the chip: longer visits need the journal.
 for test in "$here"/*_test.cpp; do
-  ${CXX:-c++} -std=c++20 -O1 -Wall -I "$tmp" -I "$here" -o "$tmp/test" "$test" \
+  ${CXX:-c++} -std=c++20 -O1 -Wall -DSA_RING_SAMPLES=4096 -I "$tmp" -I "$here" -o "$tmp/test" "$test" \
     "$here/../../components/litterbox/litterbox.cpp"
   echo "$(basename "$test" .cpp):"
   "$tmp/test" || failed=1

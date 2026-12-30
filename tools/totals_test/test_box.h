@@ -24,6 +24,7 @@ struct Box {
 
   explicit Box(esp_reset_reason_t why, VisitStore::PublishFn sink = nullptr) {
     fake_reset_reason = why;
+    fake_boot_ms = fake_ms;
     // A crash loses what was saved but not synced; anything else shuts down first, or is a power_cut().
     if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT ||
         why == ESP_RST_CPU_LOCKUP)
@@ -127,7 +128,7 @@ inline int failures = 0;
   do { \
     const double a_ = (a), b_ = (b); \
     if (!(std::fabs(a_ - b_) <= (tol))) { \
-      printf("  line %d: %s is %g, not %g\n", __LINE__, #a, a_, b_); \
+      printf("  line %d: %s is %.10g, not %.10g\n", __LINE__, #a, a_, b_); \
       failures++; \
     } \
   } while (0)

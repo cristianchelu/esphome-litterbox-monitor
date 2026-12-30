@@ -188,12 +188,18 @@ left alone. Call these from a lambda, with the `id` of `litterbox:`.
 | `id(box).is_busy()` | A visit or cleaning is going on, a calibration is under way, a change of cats is waiting, or a visit hasn't been sent |
 | `id(box).in_use()` | The same without the unsent visits. They are safe in flash and can wait for the next time |
 | `id(box).unsent_visits()` | How many of those there are |
+| `id(box).last_visit()` | When the last visit ended (Unix time), 0 if unknown. Kept across restarts. One by a cat it doesn't recognise counts only if something was left |
+| `id(box).cat_in_since(at)` | Whether a cat has been in since then, or may have been. After a restart, sleep or a power cut it is yes if the box weighs more than 20 g more or less, or something of 0.9 kg or more was in as it started. A kitten under that can be missed |
 | `id(box).calibration()` | `zero_counts`, `counts_per_kg`, `at` (Unix time, 0 if unknown) and `valid()` |
 
-They have no time limit of their own, so set one of your own. `is_busy()` stays true while
-the broker is away. Both can stay true with something heavy left in the box that
-the scale never reads quite still, and do for 15 minutes after a calibration
-left at its first step.
+Before you pass on a scoop that is reported late, wait until the clock is set
+and `in_use()` is false, then ask `cat_in_since()`. If it says yes,
+`reset_clean()` would lose that visit's waste.
+
+`is_busy()` and `in_use()` have no time limit, so set one of your own.
+`is_busy()` stays true while the broker is away. Both can stay true with
+something heavy left in the box that the scale never reads quite still, and do
+for 15 minutes after a calibration left at its first step.
 
 Both turn false a few seconds after the box is taken off the board, such as to
 wash it. If it then sleeps through the box coming back, that isn't recorded as a

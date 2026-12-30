@@ -76,6 +76,7 @@ void Litterbox::setup() {
   this->base_stability_->publish_state(this->wobble_level_.value >= WobbleMeter::FULL);
   this->publish_cats_();
   this->load_totals_();
+  this->load_last_visit_();
   this->publish_minutely_();
 
   // The journal's own task is the only thing that ever hands out a record.
@@ -84,6 +85,7 @@ void Litterbox::setup() {
   this->clock_->add_on_time_sync_callback([this]() {
     // Catch up on a midnight missed while powered off or without a clock.
     this->roll_daily_counters_();
+    this->date_last_visit_();
     // The countdown is unknown until the clock is valid; don't wait a minute more.
     this->publish_minutely_();
   });
@@ -150,6 +152,7 @@ void Litterbox::save_() {
   // write, so whatever moves the tare must also write_() at once.
   if (!this->totals_.value.in_doubt)
     this->totals_.value = {this->waste_g_, this->visits_, this->litter_kg_};
+  this->last_visit_.save();
   this->totals_.save();
   this->cat_names_.save();
   this->cat_weights_.save();
@@ -257,6 +260,11 @@ void Litterbox::on_level_(float kg) {
 
   this->occupied_ = this->tared_kg_ >= (this->occupied_ ? 0.6f : 0.9f);
   this->occupancy_->publish_state(this->occupied_);
+  if (this->occupied_ && !this->weighed_ && !this->in_at_start_) {
+    this->in_at_start_ = true;
+    this->missed_visit_();
+    this->write_();  // another start before it is weighed has to know too
+  }
   bool known_cat = false;
   for (float cat : this->cat_weights_.value)
     known_cat |= cat != 0.0f && fabsf(this->tared_kg_ - cat) / cat < match_tolerance();
@@ -356,6 +364,15 @@ void Litterbox::end_event_() {
       ESP_LOGI(TAG, "Cat match dropped: the event was a %s", box_event_str(box.kind));
     this->score_box_(box, (box.level_g - zero_g) / 1000.0f, zero_g);
     const bool cat_inside = box.kind == BoxEventKind::NONE && this->score_waste_(long_enough, continued, end_kg);
+
+    // Not any event that isn't maintenance: a scoop too short to be seen as one
+    // is what a late scoop is reported for. Without a verdict it may have been a cat.
+    if (box.kind == BoxEventKind::NONE && long_enough &&
+        (cat_event || continued || visit == nullptr || end_kg > 0.005f)) {
+      this->last_visit_.value.at = UNDATED;
+      this->visit_ms_ = millis();
+      this->date_last_visit_();
+    }
 
     // The bare board is the reference the calibration was taken on. Whatever it
     // reads now is drift; fold it into the calibration so absolute readings
@@ -590,8 +607,35 @@ void Litterbox::judge_totals_() {
     this->restore_totals_();
   }
   if (known && !same && !this->active_.on()) this->found_.value = above_kg;
+  if (!same || this->in_at_start_) this->missed_visit_();
   this->publish_minutely_();
   this->write_();
+}
+
+void Litterbox::load_last_visit_() {
+  // Nothing kept: a new box, or a build that didn't keep it.
+  if (!this->last_visit_.load()) this->last_visit_.value.missed_to = UNDATED;
+  this->date_last_visit_();
+}
+
+/** A cat may have been in until now, unseen. */
+void Litterbox::missed_visit_() {
+  this->last_visit_.value.missed_to = UNDATED;
+  this->missed_ms_ = millis();
+  this->date_last_visit_();
+}
+
+void Litterbox::date_last_visit_() {
+  const auto now = this->clock_->now();
+  if (!now.is_valid()) return;
+  date(this->last_visit_.value.at, this->visit_ms_, millis(), now.timestamp);
+  date(this->last_visit_.value.missed_to, this->missed_ms_, millis(), now.timestamp);
+}
+
+bool Litterbox::cat_in_since(time_t at) const {
+  const LastVisit &last = this->last_visit_.value;
+  return !this->weighed_ || last.at == UNDATED || last.missed_to == UNDATED || last.at >= at ||
+         last.missed_to >= at;
 }
 
 // ---------------------------------------------------------------------------
