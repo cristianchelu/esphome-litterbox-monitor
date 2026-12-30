@@ -45,11 +45,11 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <memory>
 
 class VisitStore {
  public:
   static const uint32_t SECTOR = 4096;
-  static const uint32_t MAX_SECTORS = 256;   // 1 MB partition; the index is sized for it
   static const uint32_t MAX_ENTRY = 24;      // sectors a full frame spans: 36000 samples and ~26 KB of trailer room
   static const uint32_t ERASE_AHEAD = 8;     // kept blank in front of the writer
   static const uint32_t CHUNK = 2048;        // bytes programmed per step while a visit is open
@@ -92,12 +92,14 @@ class VisitStore {
     }
     map_ = static_cast<const uint8_t *>(mapped);
     nsec_ = part_->size / SECTOR;
-    if (nsec_ > MAX_SECTORS) nsec_ = MAX_SECTORS;
     if (nsec_ < 3 * MAX_ENTRY) {
       ESP_LOGE(TAG, "'%s' too small: %u sectors", label, (unsigned) nsec_);
       part_ = nullptr;
       return false;
     }
+    // Sized for the partition found; an entry takes at least a sector of it.
+    blank_bits_.reset(new uint8_t[(nsec_ + 7) / 8]);
+    pending_.reset(new Entry[nsec_]);
     publish_ = std::move(publish);
     lock_ = xSemaphoreCreateMutex();
     scan_();
@@ -196,7 +198,7 @@ class VisitStore {
     }
     Entry e{base, frame_len, wr_.seq};
     xSemaphoreTake(lock_, portMAX_DELAY);
-    if (pending_count_ < (int) MAX_SECTORS) pending_[pending_count_++] = e;
+    if (pending_count_ < (int) nsec_) pending_[pending_count_++] = e;
     reserved_count_ = 0;
     xSemaphoreGive(lock_);
     head_ = wr_.sector + sectors_(frame_len);
@@ -272,7 +274,7 @@ class VisitStore {
   }
 
   void scan_() {
-    memset(blank_bits_, 0, sizeof(blank_bits_));
+    memset(blank_bits_.get(), 0, (nsec_ + 7) / 8);
     pending_count_ = 0;
     uint32_t max_seq = 0, after_max = 0;
     bool any = false;
@@ -285,7 +287,7 @@ class VisitStore {
         s++;
         continue;
       }
-      if (h->state == COMPLETE && pending_count_ < (int) MAX_SECTORS)
+      if (h->state == COMPLETE && pending_count_ < (int) nsec_)
         pending_[pending_count_++] = Entry{s * SECTOR, h->len, h->seq};
       if (!any || h->seq > max_seq) {
         max_seq = h->seq;
@@ -465,8 +467,8 @@ class VisitStore {
   uint32_t nsec_ = 0;
   uint32_t head_ = 0;
   uint32_t seq_next_ = 1;
-  uint8_t blank_bits_[MAX_SECTORS / 8];  // sectors known to read all-FF
-  Entry pending_[MAX_SECTORS];
+  std::unique_ptr<uint8_t[]> blank_bits_;  // sectors known to read all-FF
+  std::unique_ptr<Entry[]> pending_;
   int pending_count_ = 0;
   Write wr_{};
   PublishFn publish_;

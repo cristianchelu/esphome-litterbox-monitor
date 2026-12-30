@@ -157,17 +157,44 @@ studied elsewhere.
 Change the `mqtt_topic` substitution to publish somewhere else, which you'll
 need with more than one monitor on the same broker.
 
-Records are written to a 512 KB flash partition before they are sent. If the
-broker is down they wait there, about 100 typical visits' worth, and go out
-when it comes back.
-
-The analyzer needs that partition too. Only the last seven minutes of a visit
-fit in RAM and the rest is read back from flash, so without it a longer visit
-is counted but not classified. This is why the first flash
-[has to be over USB](../README.md#firmware).
+Records are written to flash before they are sent. If the broker is down they
+wait there and go out when it comes back. There is
+[room for over a hundred](#flash-layout).
 
 [MQTT topics](MQTT.md) is a proposal for the rest: readings, settings and cats
 over MQTT.
+
+## Flash layout
+
+| | 4 MB board | 8 MB or more |
+|---|---|---|
+| Firmware, two copies | 1536 KB each | 3072 KB each |
+| Settings | 64 KB | 64 KB |
+| Visits | 896 KB, about 130 typical ones | 1920 KB, about 290 |
+
+The firmware picks one by the `flash_size` in your board's file under
+`packages/`.
+
+The analyzer needs the visits partition too, with or without MQTT. Only the
+last seven minutes of a visit fit in RAM and the rest is read back from flash,
+so without it a longer visit is counted but not classified.
+
+Normal updates over WiFi don't change the layout. A 4 MB monitor with the
+earlier 512 KB visits partition works as it is, with room for fewer visits.
+
+To give a monitor the new layout, flash it over USB. It can also go over WiFi,
+but if that fails halfway the monitor may not start until you flash it over USB:
+
+1. Install the new firmware over WiFi, as usual.
+2. Run `esphome upload litterbox-monitor.yaml --partition-table`.
+
+Either way, calibrate again and set the box weight, the litter weight and the
+cats' weights. Some of the old settings may survive, so don't trust one because
+it looks right.
+
+To use a layout of your own, copy one of the
+[two tables](../components/litterbox/) next to your YAML and name it under
+`esp32`, as `partitions: my-table.csv`. Keep the name `visits`.
 
 ## More than one litterbox
 

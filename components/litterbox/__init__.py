@@ -5,6 +5,7 @@ that gives raw counts ten times a second and a clock, and makes the entities.
 """
 
 import logging
+from pathlib import Path
 
 from esphome import core
 import esphome.codegen as cg
@@ -44,6 +45,7 @@ AUTO_LOAD = ["binary_sensor", "button", "event", "number", "sensor", "text_senso
 CONF_SCALE = "scale"
 CONF_CATS = "cats"
 MAX_CATS = 5
+PARTITION_TABLES = (4, 8)  # MB of flash
 
 litterbox_ns = cg.esphome_ns.namespace("litterbox")
 CatSensor = litterbox_ns.class_("CatSensor", sensor.Sensor)
@@ -228,11 +230,24 @@ def _schema():
 CONFIG_SCHEMA = _schema()
 
 
+def _partition_table():
+    """The table made for this flash size, or for the next smaller one we have.
+
+    Boxes keep the table they were flashed with, so a change to these files
+    reaches few of them. Whatever the box stores goes in `visits`, and the
+    firmware divides that up.
+    """
+    flash_mb = int(core.CORE.data["esp32"]["flash_size"].removesuffix("MB"))
+    size = max(mb for mb in PARTITION_TABLES if mb <= flash_mb)
+    return Path(__file__).parent / f"partitions-{size}mb.csv"
+
+
 def _final_validate(config):
-    """The analyzer counts readings as time, so the scale has to give 10 a second."""
+    """What the rest of the YAML has to give: a fast enough scale and room on the flash."""
     full = fv.full_config.get()
     path = full.get_path_for_id(config[CONF_SCALE])[:-1]
     interval = full.get_config_for_path(path).get(CONF_UPDATE_INTERVAL)
+    # The analyzer counts readings as time.
     if interval is not None and interval.total_milliseconds != 100:
         raise cv.Invalid(
             f"'{config[CONF_SCALE]}' reads every {interval}; the litter box needs update_interval: 100ms",
@@ -245,6 +260,14 @@ def _final_validate(config):
             _LOGGER.warning(
                 "%s has no hardware FPU. The visit analysis is untested on it.",
                 get_esp32_variant(),
+            )
+        esp32 = full["esp32"]
+        if esp32["flash_size"] == "2MB":
+            raise cv.Invalid("The litter box needs at least 4 MB of flash")
+        if isinstance(esp32.get("partitions"), list):
+            raise cv.Invalid(
+                "The litter box brings its own partition table. To add to it, copy one from"
+                " components/litterbox/ and name that file under esp32: partitions:"
             )
 
 
@@ -290,9 +313,7 @@ async def to_code(config):
         cg.add(getattr(var, f"set_{key}")(value))
 
     if core.CORE.is_esp32:
-        from esphome.components.esp32 import add_partition
+        from esphome.components.esp32 import add_extra_build_file
 
-        # The visit journal (visit_store.h): ~100 typical visits. Visits longer
-        # than ~7 minutes are analysed from it too. It comes out of the two OTA
-        # slots, and a changed partition table needs a serial flash once.
-        add_partition("visits", "data", "undefined", 512 * 1024)
+        # Does nothing when the esp32 block names a table of its own.
+        add_extra_build_file("partitions.csv", _partition_table())

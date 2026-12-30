@@ -1,0 +1,7 @@
+# Name,   Type, SubType,   Offset, Size
+otadata,  data, ota,       ,       8K
+phy_init, data, phy,       ,       4K
+app0,     app,  ota_0,     ,       3072K
+app1,     app,  ota_1,     ,       3072K
+nvs,      data, nvs,       ,       64K
+visits,   data, undefined, ,       1920K

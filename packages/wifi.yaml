@@ -5,6 +5,8 @@ logger:
 ota:
   - platform: esphome
     password: !secret litterbox_ota_password
+    # Lets a new partition table go over Wi-Fi too.
+    allow_partition_access: true
 
 wifi:
   ssid: !secret wifi_ssid

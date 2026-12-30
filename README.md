@@ -172,9 +172,9 @@ You need ESPHome 2026.6 or newer.
 
 4. Flash it with ESPHome, **over USB the first time**. Updates can go over WiFi.
 
-   If you are updating from a version without MQTT, that update has to go over
-   USB too, because the flash is divided differently. It also erases the
-   calibration and the cats' weights, so set those again.
+   If your monitor runs an older version, do that update over USB too, because
+   the flash is [divided differently](docs/REFERENCE.md#flash-layout) now. The
+   calibration and the cats' weights are lost, so set those again.
 
 ## Calibration
 
