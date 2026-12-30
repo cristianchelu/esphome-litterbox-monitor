@@ -166,10 +166,11 @@ class Litterbox : public Component {
   /** When the last visit ended; 0 = none yet, or before the clock was set. */
   time_t last_visit() const { return this->last_visit_.value.at == UNDATED ? 0 : this->last_visit_.value.at; }
   /**
-   * Whether a cat has been in since `at`, or may have been: after a power cut
-   * the box can't know unless it weighs the same. A scoop reported late is only
-   * right if not, as reset_clean() would lose that visit's waste. Ask once the
-   * clock is set.
+   * Whether a cat has been in since `at`, or may have been: one can come and go
+   * unseen while the box starts or has no power, so then it is yes unless the
+   * box weighs the same and none was in as it started. A scoop reported late is
+   * only right if not, as reset_clean() would lose that visit's waste. Ask once
+   * the clock is set.
    */
   bool cat_in_since(time_t at) const;
 
@@ -340,7 +341,8 @@ class Litterbox : public Component {
   // is counted already; the next event only adds waste.
   bool continues_{false};
 
-  bool weighed_{false};  // by judge_totals_, since this start
+  bool weighed_{false};      // by judge_totals_, since this start
+  bool in_at_start_{false};  // something as heavy as a cat was, before that
   // Unknown after a power cut, until then.
   float waste_g_{NAN}, visits_{NAN}, litter_kg_{NAN};
 

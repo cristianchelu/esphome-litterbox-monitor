@@ -241,6 +241,7 @@ void Litterbox::on_level_(float kg) {
 
   this->occupied_ = this->tared_kg_ >= (this->occupied_ ? 0.6f : 0.9f);
   this->occupancy_->publish_state(this->occupied_);
+  if (this->occupied_ && !this->weighed_) this->in_at_start_ = true;
   bool known_cat = false;
   for (float cat : this->cat_weights_.value)
     known_cat |= cat != 0.0f && fabsf(this->tared_kg_ - cat) / cat < match_tolerance();
@@ -564,7 +565,7 @@ void Litterbox::judge_totals_() {
   } else if (in_doubt) {
     this->restore_totals_();
   }
-  if (in_doubt && !same) {
+  if (!same || this->in_at_start_) {
     this->last_visit_.value.missed_to = UNDATED;
     this->missed_ms_ = millis();
     this->date_last_visit_();
@@ -587,7 +588,7 @@ void Litterbox::date_last_visit_() {
 
 bool Litterbox::cat_in_since(time_t at) const {
   const LastVisit &last = this->last_visit_.value;
-  return this->totals_.value.in_doubt || last.at == UNDATED || last.missed_to == UNDATED || last.at >= at ||
+  return !this->weighed_ || last.at == UNDATED || last.missed_to == UNDATED || last.at >= at ||
          last.missed_to >= at;
 }
 
