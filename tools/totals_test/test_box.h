@@ -22,7 +22,9 @@ struct Box {
   Setting box_g{BOX_G}, full{4.0f}, interval{30}, threshold{4}, known{1000};
   std::vector<std::unique_ptr<CatSensor>> cats;
 
-  explicit Box(esp_reset_reason_t why, VisitStore::PublishFn sink = nullptr) {
+  /** `before_setup`: what else is made with the box, as ESPHome makes everything before any setup(). */
+  explicit Box(esp_reset_reason_t why, VisitStore::PublishFn sink = nullptr,
+               const std::function<void(Litterbox &)> &before_setup = nullptr) {
     fake_reset_reason = why;
     fake_boot_ms = fake_ms;
     // A crash loses what was saved but not synced; anything else shuts down first, or is a power_cut().
@@ -83,6 +85,7 @@ struct Box {
 
     EntityBase::entity_keys = 1;
     for (Setting *s : {&box_g, &full, &interval, &threshold, &known}) s->setup();
+    if (before_setup) before_setup(box);
     box.setup();
   }
 

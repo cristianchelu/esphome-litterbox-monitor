@@ -17,10 +17,18 @@
 static const std::string ROOT = "cathealth/litterbox/";
 static time_t now() { return 1798000000 + fake_ms / 1000; }
 
-struct Wired : Box {
+struct Side {
   mqtt::MQTTClientComponent client;
-  LitterboxMqtt mqtt{&box, &client, "cathealth/litterbox"};
-  explicit Wired(esp_reset_reason_t why = ESP_RST_POWERON) : Box(why) { mqtt.setup(); }
+  std::unique_ptr<LitterboxMqtt> made;
+};
+struct Wired : Side, Box {
+  LitterboxMqtt &mqtt{*made};
+  explicit Wired(esp_reset_reason_t why = ESP_RST_POWERON)
+      : Box(why, nullptr, [this](Litterbox &with) {
+          made = std::make_unique<LitterboxMqtt>(&with, &client, "cathealth/litterbox");
+        }) {
+    mqtt.setup();
+  }
 
   void run(float level, float s) {
     for (int i = 0; i < s * 10; i++) {
@@ -137,6 +145,21 @@ static void test_a_visit() {
   NEAR(stats["waste_g"].as<double>(), 60, 2);
   IS(stats["cats"]["Luna"]["visits_today"].as<int>(), 1);
   SAME(stats["last_visit"]["cat"].as<std::string>(), "Luna");
+}
+static void test_a_visit_record_waits_for_the_broker() {
+  fake_journal.assign(80 * VisitStore::SECTOR, 0xFF);
+  Wired b;
+  b.ready();
+  b.client.disconnect();
+  b.visit_of_luna(60);
+  run_task_once();
+  IS(b.box.unsent_visits(), 1);
+  IS(times("visit/last"), 0);
+  b.client.connect();
+  run_task_once();
+  IS(b.box.unsent_visits(), 0);
+  IS(times("visit/last"), 1);
+  SAME(kept("visit/last").substr(0, 4), "LBV1");
 }
 static void test_says_nothing_without_a_connection() {
   Wired b;
@@ -737,7 +760,7 @@ static void test_a_power_cut_at_every_write() {
 int main() {
   const Test tests[] = {
       T(says_everything_on_connecting), T(live_every_second_and_not_kept),
-      T(stats_only_with_news_or_every_five_minutes), T(a_visit), T(says_nothing_without_a_connection), T(a_setting),
+      T(stats_only_with_news_or_every_five_minutes), T(a_visit), T(a_visit_record_waits_for_the_broker), T(says_nothing_without_a_connection), T(a_setting),
       T(every_setting), T(a_refused_command), T(in_flash_before_the_topic_is_emptied), T(a_scoop),
       T(a_scoop_with_a_cat_in_it), T(withdrawn_while_it_waited), T(replaced_while_it_waited), T(a_new_cat),
       T(a_cat_is_in_flash_before_the_answer), T(a_name_the_box_refuses), T(a_deep_clean), T(waits_for_the_clock),

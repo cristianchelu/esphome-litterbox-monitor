@@ -1,4 +1,4 @@
-// A command that comes twice: docs/modularity/MQTT.md calls it the hash against repeats.
+// A command that comes twice: see repeats.h.
 #include "../../components/litterbox_mqtt/repeats.h"
 
 #include "check.h"
