@@ -150,9 +150,10 @@ You need ESPHome 2026.11 or newer.
    mqtt_broker: "..."            # host name or IP address, only with MQTT
    ```
 
-   `openssl rand -base64 32` makes a suitable API key. The MQTT broker only
-   receives [visit records](docs/REFERENCE.md#visit-records-over-mqtt). Home
-   Assistant doesn't need it.
+   `openssl rand -base64 32` makes a suitable API key. The MQTT broker
+   receives [visit records](docs/REFERENCE.md#visit-records-over-mqtt) and
+   [readings](docs/MQTT.md), and passes on commands. Home Assistant doesn't
+   need it.
 
 3. Edit `litterbox-monitor.yaml`:
 

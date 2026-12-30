@@ -209,7 +209,7 @@ or you press **Reset Clean**, unless it weighs the same as before.
 ## Visit records over MQTT
 
 Home Assistant talks to the monitor over ESPHome's native API and doesn't need
-MQTT. The broker only receives a record of each visit: every sample the
+MQTT. The broker receives a record of each visit: every sample the
 analyzer saw, plus what it concluded, so that the visit can be replayed and
 studied elsewhere.
 
@@ -225,8 +225,9 @@ Records are written to flash before they are sent. If the broker is down they
 wait there and go out when it comes back. There is
 [room for over a hundred](#flash-layout).
 
-[MQTT topics](MQTT.md) is a proposal for the rest: readings, settings and cats
-over MQTT.
+[MQTT topics](MQTT.md) describes the rest: readings, settings and cats over
+MQTT. Anyone who can publish to your broker can change those, so give it a
+password.
 
 ## Flash layout
 
