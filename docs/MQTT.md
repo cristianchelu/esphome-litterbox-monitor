@@ -27,7 +27,7 @@ box, and can't be `hub`, which Pet Assistant keeps for itself.
 
 Two rules hold everywhere:
 
-- **Unknown is `null`, never `0`.** After a power cut the box doesn't know how
+- **Unknown is `null`, never `0`.** After a power cut the box may not know how
   much waste is in it, and says so.
 - **Skip what you don't recognise.** Fields and topics get added. One that is
   here never changes its meaning or its unit.

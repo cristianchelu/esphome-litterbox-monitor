@@ -71,16 +71,7 @@ void Litterbox::setup() {
   this->occupancy_->publish_state(false);
   this->base_stability_->publish_state(this->wobble_level_.value >= WobbleMeter::FULL);
   this->publish_cats_();
-  if (this->carried_.load() && this->carried_.value.valid) {
-    const Carried carried = this->carried_.value;
-    if (!std::isnan(carried.waste_g)) this->set_waste_(carried.waste_g);
-    if (!std::isnan(carried.visits)) this->set_visits_(carried.visits);
-    if (!std::isnan(carried.litter_kg)) this->set_litter_(carried.litter_kg);
-    // Good for one restart: the next one may be a power cut.
-    this->carried_.value = {};
-    this->carried_.save();
-    global_preferences->sync();
-  }
+  this->load_totals_();
   this->publish_minutely_();
 
   // The journal's own task is the only thing that ever hands out a record.
@@ -143,6 +134,11 @@ void Litterbox::dump_config() {
 }
 
 void Litterbox::save_() {
+  // Before the tare: flash is written in this order, and a new tare with the old
+  // waste would look like nothing happened.
+  if (!this->totals_.value.in_doubt)
+    this->totals_.value = {this->waste_g_, this->visits_, this->litter_kg_};
+  this->totals_.save();
   this->cat_names_.save();
   this->cat_weights_.save();
   this->daily_visits_.save();
@@ -289,6 +285,7 @@ void Litterbox::begin_event_() {
  * last, if at all.
  */
 void Litterbox::end_event_() {
+  this->judge_totals_();
   this->cancel_timeout("event_timeout");
   if (this->open_) {
     this->open_ = false;
@@ -506,6 +503,39 @@ BlobConfig Litterbox::blob_config_() const {
 }
 
 // ---------------------------------------------------------------------------
+// Waste, visits and litter across a restart
+
+void Litterbox::load_totals_() {
+  if (!this->totals_.load()) return;
+  if (came_straight_back(esp_reset_reason()) && !this->totals_.value.in_doubt) return this->restore_totals_();
+  this->totals_.value.in_doubt = 1;
+  this->totals_.save();
+  global_preferences->sync();
+}
+
+void Litterbox::restore_totals_() {
+  const Totals kept = this->totals_.value;
+  if (!std::isnan(kept.waste_g)) this->set_waste_(kept.waste_g);
+  if (!std::isnan(kept.visits)) this->set_visits_(kept.visits);
+  if (!std::isnan(kept.litter_kg)) this->set_litter_(kept.litter_kg);
+}
+
+/**
+ * After a power cut, once the scale is quiet and before the tare moves. Lighter
+ * is unknown too, not a scoop: the level can sink that much by itself.
+ */
+void Litterbox::judge_totals_() {
+  if (!this->totals_.value.in_doubt || std::isnan(this->raw_kg_) || get_box_monitor().absent()) return;
+  this->totals_.value.in_doubt = 0;
+  const float moved_g = (this->raw_kg_ - this->tare_.value - this->auto_tare_.value) * 1000.0f;
+  const bool same = fabsf(moved_g) <= -this->min_clean_event_weight_;
+  ESP_LOGI(TAG, "Box %+.0f g since the power went: waste, visits and litter %s", moved_g,
+           same ? "are as before" : "unknown until it is cleaned");
+  if (same) this->restore_totals_();
+  this->publish_minutely_();
+}
+
+// ---------------------------------------------------------------------------
 // The cats
 
 /** Negative would make every reading match the cat; grams would make none. */
@@ -633,8 +663,6 @@ void Litterbox::apply_cats_() {
 
 void Litterbox::restart_() {
   ESP_LOGI(TAG, "Restarting to show the new cats");
-  this->carried_.value = {true, this->waste_g_, this->visits_, this->litter_kg_};
-  this->carried_.save();
   this->save_();
   App.safe_reboot();
 }
@@ -677,6 +705,7 @@ void Litterbox::reset_clean() {
   this->set_cat_detected_(false);
   this->tare_.value = this->raw_kg_;
   this->auto_tare_.value = 0;
+  this->totals_.value.in_doubt = 0;
   this->set_waste_(0);
   this->set_visits_(0);
   this->set_litter_(this->raw_kg_ - this->empty_box_weight_->state / 1000.0f);

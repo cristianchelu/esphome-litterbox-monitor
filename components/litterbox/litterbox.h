@@ -22,6 +22,7 @@
 #include "cat_sensor.h"
 #include "slow_flag.h"
 #include "state_analyzer.h"
+#include "totals.h"
 #include "visit_blob.h"
 #include "visit_store.h"
 #include "wobble_meter.h"
@@ -105,12 +106,6 @@ using CatName = std::array<char, 24>;
 struct CatSensors {
   CatSensor *weight, *daily_visits, *daily_pees, *daily_poops;
   std::array<CatSensor *, 4> all() const { return {weight, daily_visits, daily_pees, daily_poops}; }
-};
-
-/** What a power cut makes unknown, but a restart of our own doesn't. */
-struct Carried {
-  bool valid;
-  float waste_g, visits, litter_kg;
 };
 
 class Litterbox : public Component {
@@ -244,6 +239,9 @@ class Litterbox : public Component {
   BlobConfig blob_config_() const;
 
   void tare_here_();
+  void load_totals_();
+  void restore_totals_();
+  void judge_totals_();
   void configure_box_();
   void stamp_deep_clean_();
   void roll_daily_counters_();
@@ -298,7 +296,7 @@ class Litterbox : public Component {
   // is counted already; the next event only adds waste.
   bool continues_{false};
 
-  // Unknown after a power cut: the box may have been cleaned meanwhile.
+  // Unknown after a power cut, until judge_totals_ has weighed the box.
   float waste_g_{NAN}, visits_{NAN}, litter_kg_{NAN};
 
   // The cats as asked for; the ones in use follow between visits.
@@ -316,7 +314,7 @@ class Litterbox : public Component {
   float calibration_tare_new_{0};  // counts, until the second step
 
   Kept<std::array<CatName, MAX_CATS>> cat_names_{0x0ca75001};
-  Kept<Carried> carried_{0x0ca75002};
+  Kept<Totals> totals_{0x0ca75002};
   Kept<std::array<float, MAX_CATS>> cat_weights_{0x1c784294};  // kg
   Kept<std::array<int, MAX_CATS>> daily_visits_{0x9bc0313c};
   Kept<std::array<int, MAX_CATS>> daily_pees_{0x3757c16d};
