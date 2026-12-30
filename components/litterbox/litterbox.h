@@ -297,7 +297,8 @@ class Litterbox : public Component {
   // is counted already; the next event only adds waste.
   bool continues_{false};
 
-  // Unknown after a power cut, until judge_totals_ has weighed the box.
+  bool weighed_{false};  // by judge_totals_, since this start
+  // Unknown after a power cut, until then.
   float waste_g_{NAN}, visits_{NAN}, litter_kg_{NAN};
 
   // The cats as asked for; the ones in use follow between visits.

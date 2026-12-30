@@ -199,6 +199,15 @@ static void test_a_visit_just_before_sleep_is_kept() {
 static void test_kept_after_any_crash() {
   for (auto why : {ESP_RST_INT_WDT, ESP_RST_WDT, ESP_RST_CPU_LOCKUP}) kept_after(why);
 }
+static void test_kept_after_a_restart_with_the_cat_in() {
+  a_day_in_use();
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + CAT_G, 20, 15);
+  b.at(LEVEL_G + 130, 30);
+  has_totals(b, 90, 2);  // nobody counted that visit
+  b.visit(LEVEL_G + 130, 30);
+  has_totals(b, 160, 3);  // but its waste is there
+}
 
 // ---- A crash just after something happened ----
 
@@ -239,6 +248,59 @@ static void test_crash_after_reset_clean() {
   has_totals(b, 0, 0);
   b.at(LEVEL_G + 90, 30);
   has_totals(b, 0, 0);
+}
+
+// ---- Something going on as it starts, which opens no event ----
+
+static void test_scooped_while_it_restarted() {
+  a_day_in_use();
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G, 30);
+  unknown(b);
+  UNKNOWN(b.level.state);
+}
+static void test_scooping_woke_it() {
+  a_day_in_use();
+  Box b(ESP_RST_DEEPSLEEP);
+  b.scoop(LEVEL_G + 90, LEVEL_G);
+  unknown(b);
+}
+static void test_washed_box_put_back_woke_it() {
+  a_day_in_use();
+  {
+    Box b(ESP_RST_SW);
+    b.at(LEVEL_G + 90, 20);
+    b.at(800, 3, 300);
+    b.at(0, 60);
+    b.shut_down();
+  }
+  Box b(ESP_RST_DEEPSLEEP);
+  b.at(BOX_G, 60);
+  unknown(b);
+  b.at(3500, 3, 300);
+  b.at(LEVEL_G, 60);
+  unknown(b);
+}
+static void test_scooped_off_the_board_across_a_restart() {
+  a_day_in_use();
+  Box b(ESP_RST_SW);
+  b.at(0, 5);
+  b.at(300, 1, 200);  // a hand on the bare board
+  b.at(0, 30);
+  has_totals(b, 90, 2);  // not back yet
+  b.at(2500, 0.5, 300);
+  b.at(LEVEL_G + 90 - 15, 30);
+  has_totals(b, 90, 2);
+}
+
+/** Only the start is judged like that: from then on the box sees what happens. */
+static void test_lighter_later_on_is_no_reason_to_doubt() {
+  a_day_in_use();
+  Box b(ESP_RST_SW);
+  b.at(LEVEL_G + 90, 30);
+  for (int i = 0; i < 3; i++) b.at(LEVEL_G + 300, 1), b.at(LEVEL_G, 1);
+  b.at(LEVEL_G, 30);  // too short for a scoop
+  NEAR(b.waste.state, 90, 3);
 }
 
 // ---- Power gone in the middle of a write ----
@@ -456,8 +518,10 @@ int main(int argc, char **argv) {
   struct { const char *name; void (*run)(); } tests[] = {
 #define T(name) {#name, test_##name}
       T(kept_after_an_update), T(kept_after_a_crash), T(kept_after_a_hang), T(kept_after_deep_sleep),
-      T(kept_after_any_crash), T(crash_after_a_visit),
-      T(crash_after_a_scoop), T(crash_after_reset_clean), T(power_cut_after_a_slow_drift), T(power_gone_between_two_values),
+      T(kept_after_any_crash), T(kept_after_a_restart_with_the_cat_in), T(crash_after_a_visit),
+      T(crash_after_a_scoop), T(crash_after_reset_clean), T(scooped_while_it_restarted), T(scooping_woke_it),
+      T(washed_box_put_back_woke_it), T(scooped_off_the_board_across_a_restart), T(lighter_later_on_is_no_reason_to_doubt),
+      T(power_cut_after_a_slow_drift), T(power_gone_between_two_values),
       T(visits_add_up_after_a_restart), T(a_visit_just_before_sleep_is_kept), T(power_cut_same_weight),
       T(power_cut_a_little_lighter), T(brownout_is_a_power_cut), T(power_cut_lighter), T(power_cut_heavier),
       T(power_cut_with_the_cat_in), T(unknown_stays_unknown), T(known_again_after_a_clean),
