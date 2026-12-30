@@ -583,6 +583,157 @@ static void test_many_commands_at_once() {
   for (int i = 0; i < 40; i++) SAME(kept("cats/" + std::to_string(i) + "/set"), "");
 }
 
+static void test_the_connection_dies_unnoticed() {
+  Wired b;
+  b.ready();
+  b.client.lose_empty = true;
+  b.ask("settings/box_g/set", "1690");
+  b.run(LEVEL_G, 25);  // until the keepalive notices
+  b.client.disconnect();
+  b.client.lose_empty = false;
+  b.box_g.change(1800);
+  b.client.connect();
+  b.run(LEVEL_G, 3);
+  IS(b.box_g.state, 1800);
+  IS(times("result"), 1);
+}
+/** The broker lets go of it with the empty message for the one before. */
+static void test_a_waiting_command_is_put_back_on_the_broker() {
+  Wired b;
+  b.ready();
+  const time_t first = now() - 86400, second = first + 3600;
+  b.ask("actions/deep_clean/run", at(first));
+  b.client.loop();
+  b.ask("actions/deep_clean/run", at(second));  // not read yet
+  b.mqtt.loop();
+  IS(b.box.litter_changed(), first);
+  fake_clock_set = false;
+  b.run(LEVEL_G, 2);
+  SAME(kept("actions/deep_clean/run"), at(second));
+  b.client.disconnect();
+  fake_clock_set = true;
+  b.run(LEVEL_G, 2);
+  b.client.connect();
+  b.run(LEVEL_G, 3);
+  IS(b.box.litter_changed(), second);
+  SAME(kept("actions/deep_clean/run"), "");
+}
+static void test_replaced_on_the_broker_before_it_was_emptied() {
+  Wired b;
+  b.ready();
+  b.client.full = true;
+  b.ask("cats/Luna/set", R"({"kg":4.5})");
+  b.run(LEVEL_G, 1);
+  b.client.disconnect();
+  b.client.full = false;
+  b.ask("cats/Luna/set", R"({"kg":4.6})");
+  b.run(LEVEL_G + CAT_G, 5);
+  b.client.connect();
+  b.run(LEVEL_G + CAT_G, 2);
+  SAME(kept("cats/Luna/set"), R"({"kg":4.6})");
+  b.run(LEVEL_G, 30);
+  NEAR(b.box.cat_weight(0), 4.6, 0.001);
+  SAME(kept("cats/Luna/set"), "");
+}
+static void test_three_in_a_row() {
+  Wired b;
+  b.ready();
+  b.ask("settings/box_g/set", "1600");
+  b.client.loop();
+  b.ask("settings/box_g/set", "1610");
+  b.mqtt.loop();        // 1600 is done
+  b.client.loop_one();  // 1610 is read, before the empty message for 1600
+  b.ask("settings/box_g/set", "1620");
+  b.mqtt.loop();  // 1610 is done
+  b.run(LEVEL_G, 3);
+  IS(b.box_g.state, 1620);
+  IS(times("result"), 3);
+}
+/** A third could still be wiped by the empty message for the second. */
+static void test_no_sleep_until_every_empty_message_is_back() {
+  Wired b;
+  b.ready();
+  b.run(LEVEL_G, 15);
+  b.ask("settings/box_g/set", "1600");
+  b.client.loop();
+  b.ask("settings/box_g/set", "1610");
+  b.mqtt.loop();
+  b.client.loop_one();
+  b.mqtt.loop();
+  b.client.loop_one();  // the one for 1600
+  IS(b.mqtt.is_busy(), true);
+  b.client.loop_one();
+  IS(b.mqtt.is_busy(), false);
+}
+static void test_may_sleep_while_the_broker_is_away() {
+  Wired b;
+  b.ready();
+  b.client.full = true;
+  b.ask("settings/box_g/set", "1690");
+  b.run(LEVEL_G, 1);
+  IS(b.mqtt.is_busy(), true);
+  b.client.disconnect();
+  b.run(LEVEL_G, 1);
+  IS(b.mqtt.is_busy(), false);
+}
+static void test_remembered_in_flash_at_once() {
+  {
+    Wired b;
+    b.ready();
+    b.client.lose_empty = true;
+    b.ask("settings/box_g/set", "1690");
+    b.client.loop();
+    b.mqtt.loop();
+  }
+  power_cut();
+  fake_broker.sent.clear();
+  Wired b;
+  b.run(LEVEL_G, 20);
+  b.client.connect();
+  b.run(LEVEL_G, 3);
+  IS(times("result"), 0);
+  SAME(kept("settings/box_g/set"), "");
+}
+static void test_withdrawn_soon_after_reconnecting() {
+  Wired b;
+  b.ready();
+  b.client.lose_empty = true;
+  b.ask("cats/Luna/set", R"({"kg":4.5})");
+  b.run(LEVEL_G, 1);
+  b.client.disconnect();
+  b.client.lose_empty = false;
+  b.ask("cats/Luna/set", R"({"remove":true})");
+  b.run(LEVEL_G + CAT_G, 5);
+  b.client.connect();
+  b.run(LEVEL_G + CAT_G, 2);
+  b.ask("cats/Luna/set", "");
+  b.run(LEVEL_G, 30);
+  IS(b.box.cat_place("Luna"), 0);
+}
+static void test_a_power_cut_at_every_write() {
+  for (int writes = 0; writes < 6; writes++) {
+    fake_broker = {};
+    fake_flash = {};
+    {
+      Wired b;
+      b.ready();
+      b.run(LEVEL_G, 70);
+      b.client.full = true;
+      b.ask("cats/Luna/set", R"({"kg":4.2})");
+      fake_flash.power_for = writes;
+      b.client.loop();
+      b.mqtt.loop();
+    }
+    power_cut();
+    Wired again;
+    again.run(LEVEL_G, 20);
+    again.client.connect();
+    again.run(LEVEL_G, 5);
+    NEAR(again.box.cat_weight(0), 4.2, 0.001);
+    SAME(kept("cats/Luna/set"), "");
+  }
+}
+
 int main() {
   const Test tests[] = {
       T(says_everything_on_connecting), T(live_every_second_and_not_kept),
@@ -596,6 +747,10 @@ int main() {
       T(withdrawn_while_disconnected), T(a_newer_command_while_the_old_topic_cannot_be_emptied),
       T(a_repeat_of_what_could_not_be_emptied_for_long), T(stats_again_after_reconnecting),
       T(a_deep_clean_before_the_last_one), T(the_same_step_tapped_twice), T(may_sleep_while_a_command_waits_on_the_broker), T(calibrating), T(a_calibration_that_fails),
-      T(old_calibration_commands), T(only_visits_go_out_at_qos_1), T(many_commands_at_once)};
+      T(old_calibration_commands), T(only_visits_go_out_at_qos_1), T(many_commands_at_once),
+      T(the_connection_dies_unnoticed), T(a_waiting_command_is_put_back_on_the_broker),
+      T(replaced_on_the_broker_before_it_was_emptied), T(three_in_a_row), T(no_sleep_until_every_empty_message_is_back), T(may_sleep_while_the_broker_is_away),
+      T(remembered_in_flash_at_once), T(withdrawn_soon_after_reconnecting),
+      T(a_power_cut_at_every_write)};
   return run_tests(tests);
 }

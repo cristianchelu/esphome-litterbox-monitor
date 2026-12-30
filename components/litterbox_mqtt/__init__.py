@@ -6,8 +6,9 @@ Home Assistant discovery isn't here yet.
 import esphome.codegen as cg
 from esphome.components import mqtt
 import esphome.config_validation as cv
+from esphome.core import CORE
 import esphome.final_validate as fv
-from esphome.const import CONF_ID, CONF_MQTT_ID, CONF_TOPIC
+from esphome.const import CONF_ID, CONF_KEEPALIVE, CONF_MQTT_ID, CONF_TOPIC
 
 from ..litterbox import Litterbox
 
@@ -44,4 +45,5 @@ async def to_code(config):
     box = await cg.get_variable(config[CONF_LITTERBOX_ID])
     client = await cg.get_variable(config[CONF_MQTT_ID])
     var = cg.new_Pvariable(config[CONF_ID], box, client, config[CONF_TOPIC])
+    cg.add(var.set_keepalive(CORE.config["mqtt"][CONF_KEEPALIVE]))
     await cg.register_component(var, config)

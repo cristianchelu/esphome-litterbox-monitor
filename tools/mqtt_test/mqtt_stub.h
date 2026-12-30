@@ -70,6 +70,7 @@ class MQTTClientComponent {
   void connect() {
     this->connected_ = true;
     this->on_connect_(false);
+    this->late_ = 3;
     for (const auto &[topic, payload] : fake_broker.kept) this->deliver_(topic, payload);
   }
   void disconnect() {
@@ -79,7 +80,16 @@ class MQTTClientComponent {
   }
   /** Hands over what came in, as ESPHome's loop does. */
   void loop() {
+    if (this->late_ > 0) {  // what was kept takes a while to come
+      this->late_--;
+      return;
+    }
     for (; !this->waiting_.empty(); this->waiting_.pop_front()) this->waiting_.front()();
+  }
+
+  void loop_one() {
+    this->waiting_.front()();
+    this->waiting_.pop_front();
   }
 
   bool full{false};        // takes no more to send
@@ -97,6 +107,7 @@ class MQTTClientComponent {
         this->waiting_.push_back([=] { s.callback(StringRef(topic), StringRef(payload)); });
   }
   bool connected_{false};
+  int late_{0};
   std::function<void(bool)> on_connect_;
   std::function<void(int)> on_disconnect_;
   std::vector<Subscription> subscriptions_;

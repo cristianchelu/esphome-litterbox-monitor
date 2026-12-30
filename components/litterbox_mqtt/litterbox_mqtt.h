@@ -17,12 +17,15 @@ namespace esphome::litterbox {
 class LitterboxMqtt : public Component {
  public:
   LitterboxMqtt(Litterbox *box, mqtt::MQTTClientComponent *client, const std::string &topic);
+  /** Of the MQTT client. */
+  void set_keepalive(uint32_t seconds) { this->keepalive_ms_ = seconds * 1000; }
   void setup() override;
   void loop() override;
 
   /**
    * Whether sleeping or restarting now would cut a command short. One that waits
    * for a cat to leave or for the clock doesn't count: it is safe on the broker.
+   * Nor does one that is done, while the broker is away: that is in flash.
    */
   bool is_busy() const;
 
@@ -45,13 +48,12 @@ class LitterboxMqtt : public Component {
 
   void on_connect_();
   void on_message_(std::string_view topic, std::string_view payload);
+  void on_empty_(std::string_view topic);
   /** True once it is finished. */
   bool work_(Task &task);
   void judge_(Task &task);
   void begin_(Task &task);
   void finish_(Task &task, const char *error);
-  /** Whether another command came in on its topic since. */
-  bool overtaken_(const Task &task) const;
   void send_stats_();
   void send_live_();
   bool publish_(const std::string &topic, const char *data, size_t len, bool retain);
@@ -62,7 +64,9 @@ class LitterboxMqtt : public Component {
 
   std::vector<Task> tasks_;  // in the order they came
   Kept<Repeats> repeats_{0x0ca75101};
-  uint32_t repeats_ms_{0};  // when one was last added, or the connection made
+  uint32_t repeats_ms_{0};  // when a topic was last emptied, or the connection made
+  std::vector<std::string> emptied_;  // by the box, on this connection; the broker sends each back
+  uint32_t keepalive_ms_{15000};
 
   char fw_[9]{};
   char buf_[STATS_LEN];

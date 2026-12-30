@@ -17,7 +17,7 @@ static const char *const TAG = "litterbox.mqtt";
 static constexpr uint32_t HEARTBEAT_S = 300;
 static constexpr uint32_t LOOK_MS = 2000;  // for news to put in `stats`
 static constexpr uint32_t LIVE_MS = 1000;
-/** After this long what the broker kept has come, and so has every empty message. */
+/** This long after connecting, what the broker kept has come. */
 static constexpr uint32_t SETTLED_MS = 10000;
 /** More than there are topics, with five cats. */
 static constexpr size_t MAX_TASKS = 16;
@@ -46,6 +46,7 @@ void LitterboxMqtt::setup() {
 void LitterboxMqtt::on_connect_() {
   this->box_->send_visits();
   this->repeats_ms_ = millis();
+  this->emptied_.clear();
   this->stats_sent_ = false;
 }
 
@@ -64,7 +65,10 @@ void LitterboxMqtt::loop() {
   const uint32_t now = millis();
   const bool emptying =
       std::any_of(this->tasks_.begin(), this->tasks_.end(), [](const Task &task) { return task.step == Step::EMPTY; });
-  if (this->repeats_.value.waiting() && !emptying && now - this->repeats_ms_ >= SETTLED_MS) {
+  // An empty message that doesn't come back: a dead connection, which takes some keepalives to be noticed.
+  const uint32_t wait = this->emptied_.empty() ? SETTLED_MS : 3 * this->keepalive_ms_;
+  if ((this->repeats_.value.waiting() || !this->emptied_.empty()) && !emptying && now - this->repeats_ms_ >= wait) {
+    this->emptied_.clear();
     this->repeats_.value.clear();
     this->repeats_.save();
   }
@@ -73,37 +77,45 @@ void LitterboxMqtt::loop() {
 }
 
 bool LitterboxMqtt::is_busy() const {
-  return this->repeats_.value.waiting() ||
-         std::any_of(this->tasks_.begin(), this->tasks_.end(), [](const Task &task) { return !task.waits; });
+  const bool connected = this->client_->is_connected();
+  if (connected && (this->repeats_.value.waiting() || !this->emptied_.empty())) return true;
+  return std::any_of(this->tasks_.begin(), this->tasks_.end(),
+                     [&](const Task &task) { return !task.waits && (connected || task.step < Step::EMPTY); });
 }
 
 // ---------------------------------------------------------------------------
 // What it takes
 
+void LitterboxMqtt::on_empty_(std::string_view topic) {
+  const auto own = std::find(this->emptied_.begin(), this->emptied_.end(), topic);
+  const bool is_own = own != this->emptied_.end();
+  if (is_own) this->emptied_.erase(own);
+  this->repeats_.value.emptied(topic);
+  this->repeats_.save();
+
+  const auto waiting = std::find_if(this->tasks_.begin(), this->tasks_.end(), [&](const Task &task) {
+    return task.topic == topic && task.step == Step::JUDGE;
+  });
+  if (waiting == this->tasks_.end()) return;
+  if (is_own)  // meant for the one before, but the broker has let go of this one too: back with it
+    this->publish_(this->root_ + waiting->topic, waiting->payload.data(), waiting->payload.size(), true);
+  else  // somebody withdraws it
+    this->tasks_.erase(waiting);
+}
+
 void LitterboxMqtt::on_message_(std::string_view topic, std::string_view payload) {
+  if (payload.empty()) return this->on_empty_(topic);
   const auto begun = [&](Step step) {
     return std::find_if(this->tasks_.begin(), this->tasks_.end(),
                         [&](const Task &task) { return task.topic == topic && task.step == step; });
   };
   const auto waiting = begun(Step::JUDGE);
   const std::string_view kept = payload.substr(0, COMMAND_LEN);
-  Repeats &repeats = this->repeats_.value;
-
-  if (payload.empty()) {
-    // The box's own, which a newer command may have overtaken, or somebody withdraws it.
-    if (repeats.expects(topic)) {
-      repeats.emptied(topic);
-      this->repeats_.save();
-    } else if (waiting != this->tasks_.end()) {
-      this->tasks_.erase(waiting);
-    }
-    return;
-  }
 
   Task task;
   task.topic = topic;
   task.payload = kept;
-  if (repeats.done(topic, kept.data(), kept.size())) {
+  if (this->repeats_.value.done(topic, kept.data(), kept.size())) {
     if (begun(Step::EMPTY) != this->tasks_.end()) return;
     task.step = Step::EMPTY;
     task.answered = true;
@@ -124,8 +136,8 @@ bool LitterboxMqtt::work_(Task &task) {
   if (task.step == Step::CALIBRATE && !this->box_->calibrating()) this->finish_(task, this->box_->calibration_error());
   if (task.step == Step::SAVE && !this->box_->cats_changing()) this->finish_(task, "");
   if (task.step == Step::EMPTY) {
-    // Not if that would empty it of a newer command.
-    if (!this->overtaken_(task) && !this->publish_(this->root_ + task.topic, "", 0, true)) return false;
+    if (!this->publish_(this->root_ + task.topic, "", 0, true)) return false;
+    this->emptied_.push_back(task.topic);
     this->repeats_ms_ = millis();
     if (task.answered) return true;
     task.step = Step::ANSWER;
@@ -196,15 +208,11 @@ void LitterboxMqtt::finish_(Task &task, const char *error) {
   if (*error) ESP_LOGW(TAG, "%s: %s", task.topic.c_str(), error);
   task.error = error;
   task.step = Step::EMPTY;
-  // Both in flash before the topic is emptied, see repeats.h.
+  // In flash one after the other: a power cut in between only has it done again.
+  this->box_->save_now();
   this->repeats_.value.remember(task.topic, task.payload.data(), task.payload.size());
   this->repeats_.save();
   this->box_->save_now();
-}
-
-bool LitterboxMqtt::overtaken_(const Task &task) const {
-  return std::any_of(&task + 1, this->tasks_.data() + this->tasks_.size(),
-                     [&](const Task &newer) { return newer.topic == task.topic; });
 }
 
 // ---------------------------------------------------------------------------
