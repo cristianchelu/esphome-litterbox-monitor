@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "esphome/core/application.h"
 #include "esphome/core/helpers.h"
@@ -418,9 +419,16 @@ void Litterbox::score_cat_(const StateResult &visit, bool continued) {
   }
   if (!continued) {
     const bool both = visit.elimination_type == EliminationType::BOTH;
+    const int pee = both || visit.elimination_type == EliminationType::URINATION;
+    const int poop = both || visit.elimination_type == EliminationType::DEFECATION;
     this->daily_visits_.value[cat]++;
-    if (both || visit.elimination_type == EliminationType::URINATION) this->daily_pees_.value[cat]++;
-    if (both || visit.elimination_type == EliminationType::DEFECATION) this->daily_poops_.value[cat]++;
+    this->daily_pees_.value[cat] += pee;
+    this->daily_poops_.value[cat] += poop;
+    if (!this->clock_->now().is_valid()) {
+      this->undated_.visits[cat]++;
+      this->undated_.pees[cat] += pee;
+      this->undated_.poops[cat] += poop;
+    }
   }
   this->publish_cats_();
 }
@@ -615,6 +623,7 @@ void Litterbox::apply_cats_() {
     if (this->cat_changes_(i)) {
       this->cat_weights_.value[i] = this->wanted_weights_[i];
       this->daily_visits_.value[i] = this->daily_pees_.value[i] = this->daily_poops_.value[i] = 0;
+      this->undated_.visits[i] = this->undated_.pees[i] = this->undated_.poops[i] = 0;
     }
     this->cat_names_.value[i] = this->wanted_names_[i];
     changed = true;
@@ -767,17 +776,18 @@ void Litterbox::configure_box_() {
   get_box_monitor().configure(cfg);
 }
 
-/** Zero the daily counters once the date has moved on. */
+/** Start the daily counters over once the date has moved on, with what came before the clock was set. */
 void Litterbox::roll_daily_counters_() {
   const auto now = this->clock_->now();
   if (!now.is_valid()) return;
+  const DailyCounts undated = std::exchange(this->undated_, {});
   const int today = now.year * 1000 + now.day_of_year;
   if (today == this->daily_day_.value) return;
   // Unset, on the first boot: today's counts are today's.
   if (this->daily_day_.value != 0) {
-    this->daily_visits_.value = {};
-    this->daily_pees_.value = {};
-    this->daily_poops_.value = {};
+    this->daily_visits_.value = undated.visits;
+    this->daily_pees_.value = undated.pees;
+    this->daily_poops_.value = undated.poops;
     this->publish_cats_();
   }
   this->daily_day_.value = today;

@@ -322,6 +322,10 @@ class Litterbox : public Component {
   Kept<std::array<int, MAX_CATS>> daily_pees_{0x3757c16d};
   Kept<std::array<int, MAX_CATS>> daily_poops_{0xd73cee11};
   Kept<int> daily_day_{0x367c45bf};  // year * 1000 + day of year
+  // The part of the daily counts from before the clock was set: it may be of a new day. Lost in a restart.
+  struct DailyCounts {
+    std::array<int, MAX_CATS> visits{}, pees{}, poops{};
+  } undated_;
   Kept<int> wobble_level_{0xa524a684};
   Kept<int> wobble_clean_run_{0x64c8fcb5};
   Kept<time_t> litter_changed_{0x88367f4d};
