@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "esphome/core/application.h"
 #include "esphome/core/helpers.h"
@@ -297,7 +298,7 @@ void Litterbox::end_event_() {
     const bool long_enough = duration >= 10 && this->samples_ >= 100;
     // Where the scale sits now, relative to the start of the event.
     const float end_kg = this->tared_kg_;
-    // A cat was already scored in the event this one continues.
+    // The cat was already in the box in the event this one continues.
     const bool continued = this->continues_;
     const BlobConfig cfg = this->blob_config_();
 
@@ -338,6 +339,7 @@ void Litterbox::end_event_() {
       this->continues_ = false;
     } else if (cat_inside) {
       this->continues_ = true;
+      this->cat_counted_ = cat_event;
     } else {
       this->tare_.value = this->raw_kg_ - zero_kg;
       this->auto_tare_.value = 0;
@@ -406,21 +408,28 @@ void Litterbox::score_visit_(const StateResult &visit, int duration, bool contin
     this->scale_wobble_->publish_state(wobble.wobble_g);
     this->base_stability_->publish_state(meter.full());
   }
-  if (visit.detected_cat >= 0) this->score_cat_(visit, continued);
+  if (visit.detected_cat >= 0) this->score_cat_(visit, continued && this->cat_counted_);
 }
 
-void Litterbox::score_cat_(const StateResult &visit, bool continued) {
+void Litterbox::score_cat_(const StateResult &visit, bool counted) {
   const int cat = visit.detected_cat;
   if (get_analyzer().weight_fits(cat, visit.cat_weight)) {
     this->cat_weights_.value[cat] = visit.cat_weight / 1000.0f;
   } else if (visit.cat_weight > 0.0f) {
     ESP_LOGW(TAG, "Cat %d not updated: %.2f kg can't be the same cat", cat + 1, visit.cat_weight / 1000.0f);
   }
-  if (!continued) {
+  if (!counted) {
     const bool both = visit.elimination_type == EliminationType::BOTH;
+    const int pee = both || visit.elimination_type == EliminationType::URINATION;
+    const int poop = both || visit.elimination_type == EliminationType::DEFECATION;
     this->daily_visits_.value[cat]++;
-    if (both || visit.elimination_type == EliminationType::URINATION) this->daily_pees_.value[cat]++;
-    if (both || visit.elimination_type == EliminationType::DEFECATION) this->daily_poops_.value[cat]++;
+    this->daily_pees_.value[cat] += pee;
+    this->daily_poops_.value[cat] += poop;
+    if (!this->clock_->now().is_valid()) {
+      this->undated_.visits[cat]++;
+      this->undated_.pees[cat] += pee;
+      this->undated_.poops[cat] += poop;
+    }
   }
   this->publish_cats_();
 }
@@ -615,6 +624,7 @@ void Litterbox::apply_cats_() {
     if (this->cat_changes_(i)) {
       this->cat_weights_.value[i] = this->wanted_weights_[i];
       this->daily_visits_.value[i] = this->daily_pees_.value[i] = this->daily_poops_.value[i] = 0;
+      this->undated_.visits[i] = this->undated_.pees[i] = this->undated_.poops[i] = 0;
     }
     this->cat_names_.value[i] = this->wanted_names_[i];
     changed = true;
@@ -767,17 +777,18 @@ void Litterbox::configure_box_() {
   get_box_monitor().configure(cfg);
 }
 
-/** Zero the daily counters once the date has moved on. */
+/** Start the daily counters over once the date has moved on, with what came before the clock was set. */
 void Litterbox::roll_daily_counters_() {
   const auto now = this->clock_->now();
   if (!now.is_valid()) return;
+  const DailyCounts undated = std::exchange(this->undated_, {});
   const int today = now.year * 1000 + now.day_of_year;
   if (today == this->daily_day_.value) return;
   // Unset, on the first boot: today's counts are today's.
   if (this->daily_day_.value != 0) {
-    this->daily_visits_.value = {};
-    this->daily_pees_.value = {};
-    this->daily_poops_.value = {};
+    this->daily_visits_.value = undated.visits;
+    this->daily_pees_.value = undated.pees;
+    this->daily_poops_.value = undated.poops;
     this->publish_cats_();
   }
   this->daily_day_.value = today;

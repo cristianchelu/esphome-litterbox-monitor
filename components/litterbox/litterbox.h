@@ -237,7 +237,7 @@ class Litterbox : public Component {
   void end_event_();
   const StateResult *analyze_(int duration, int samples, bool long_enough, bool complete);
   void score_visit_(const StateResult &visit, int duration, bool continued, const BlobConfig &cfg);
-  void score_cat_(const StateResult &visit, bool continued);
+  void score_cat_(const StateResult &visit, bool counted);
   void score_box_(const BoxEvent &box, float level_kg, float zero_g);
   bool score_waste_(bool long_enough, bool continued, float end_kg);
   void journal_(const BlobEnd &end, const BlobConfig &cfg);
@@ -294,9 +294,10 @@ class Litterbox : public Component {
   bool open_{false};
   uint32_t opened_ms_{0};
   int samples_{0};
-  // The last event ended on the timeout with a cat still in the box. The visit
-  // is counted already; the next event only adds waste.
+  // The last event ended on the timeout with a cat still in the box. The next
+  // event only adds waste, and the daily counts if the cat wasn't recognised yet.
   bool continues_{false};
+  bool cat_counted_{false};  // in the daily counts, by the event that continues_
 
   // Unknown after a power cut: the box may have been cleaned meanwhile.
   float waste_g_{NAN}, visits_{NAN}, litter_kg_{NAN};
@@ -322,6 +323,10 @@ class Litterbox : public Component {
   Kept<std::array<int, MAX_CATS>> daily_pees_{0x3757c16d};
   Kept<std::array<int, MAX_CATS>> daily_poops_{0xd73cee11};
   Kept<int> daily_day_{0x367c45bf};  // year * 1000 + day of year
+  // The part of the daily counts from before the clock was set: it may be of a new day. Lost in a restart.
+  struct DailyCounts {
+    std::array<int, MAX_CATS> visits{}, pees{}, poops{};
+  } undated_;
   Kept<int> wobble_level_{0xa524a684};
   Kept<int> wobble_clean_run_{0x64c8fcb5};
   Kept<time_t> litter_changed_{0x88367f4d};
