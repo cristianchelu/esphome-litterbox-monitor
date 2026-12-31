@@ -1,4 +1,4 @@
-// The daily counts, around a start without a clock.
+// The daily counts, around a start without a clock and a visit that the timeout splits in two.
 #include "test_box.h"
 
 /** Visits, pees and poops of Luna today, as shown. */
@@ -97,12 +97,51 @@ static void test_another_cat_before_the_clock() {
   DAILY(b, 0, 0, 0);
 }
 
+/** The timeout ends the event under a cat that only breathes; it leaves in the next one. */
+static void split(Box &b, float first_g, void (*second)(Box &)) {
+  start(b);
+  b.at(LEVEL_G + first_g, 5, 60);
+  b.at(LEVEL_G + first_g, 150, 3);
+  NEAR(b.other[3].state, 129, 3);  // its duration: the first half is over
+  second(b);
+  b.at(LEVEL_G + 60, 20);
+}
+
+static void test_recognised_only_in_the_second_half() {
+  Box b(ESP_RST_POWERON);
+  split(b, 3000, squat);
+  DAILY(b, 1, 1, 0);
+}
+
+static void test_recognised_in_both_halves() {
+  Box b(ESP_RST_POWERON);
+  split(b, CAT_G, squat);
+  NEAR(b.cats[1]->state, 1, 0);
+}
+
+static void test_recognised_in_neither_half() {
+  Box b(ESP_RST_POWERON);
+  split(b, 3000, [](Box &box) { box.at(LEVEL_G + 3000, 15, 60); });
+  DAILY(b, 0, 0, 0);
+}
+
+static void test_the_visit_after_a_split_one() {
+  Box b(ESP_RST_POWERON);
+  split(b, CAT_G, squat);
+  squat(b);
+  NEAR(b.cats[1]->state, 2, 0);
+}
+
 int main() {
   const Test tests[] = {
       T(visit_before_the_clock_counts_for_the_new_day),
       T(visit_before_the_clock_on_the_same_day),
       T(no_visit_before_the_clock),
       T(another_cat_before_the_clock),
+      T(recognised_only_in_the_second_half),
+      T(recognised_in_both_halves),
+      T(recognised_in_neither_half),
+      T(the_visit_after_a_split_one),
   };
   return run_tests(tests);
 }

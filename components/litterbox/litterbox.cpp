@@ -298,7 +298,7 @@ void Litterbox::end_event_() {
     const bool long_enough = duration >= 10 && this->samples_ >= 100;
     // Where the scale sits now, relative to the start of the event.
     const float end_kg = this->tared_kg_;
-    // A cat was already scored in the event this one continues.
+    // The cat was already in the box in the event this one continues.
     const bool continued = this->continues_;
     const BlobConfig cfg = this->blob_config_();
 
@@ -339,6 +339,7 @@ void Litterbox::end_event_() {
       this->continues_ = false;
     } else if (cat_inside) {
       this->continues_ = true;
+      this->cat_counted_ = cat_event;
     } else {
       this->tare_.value = this->raw_kg_ - zero_kg;
       this->auto_tare_.value = 0;
@@ -407,17 +408,17 @@ void Litterbox::score_visit_(const StateResult &visit, int duration, bool contin
     this->scale_wobble_->publish_state(wobble.wobble_g);
     this->base_stability_->publish_state(meter.full());
   }
-  if (visit.detected_cat >= 0) this->score_cat_(visit, continued);
+  if (visit.detected_cat >= 0) this->score_cat_(visit, continued && this->cat_counted_);
 }
 
-void Litterbox::score_cat_(const StateResult &visit, bool continued) {
+void Litterbox::score_cat_(const StateResult &visit, bool counted) {
   const int cat = visit.detected_cat;
   if (get_analyzer().weight_fits(cat, visit.cat_weight)) {
     this->cat_weights_.value[cat] = visit.cat_weight / 1000.0f;
   } else if (visit.cat_weight > 0.0f) {
     ESP_LOGW(TAG, "Cat %d not updated: %.2f kg can't be the same cat", cat + 1, visit.cat_weight / 1000.0f);
   }
-  if (!continued) {
+  if (!counted) {
     const bool both = visit.elimination_type == EliminationType::BOTH;
     const int pee = both || visit.elimination_type == EliminationType::URINATION;
     const int poop = both || visit.elimination_type == EliminationType::DEFECATION;
